@@ -201,6 +201,15 @@ button.bar{font:inherit;color:inherit;text-align:left;background:none;border:0;b
 button.bar:hover{background:var(--chip)}
 button.bar.on{background:color-mix(in srgb,var(--sea) 14%,transparent);outline:1px solid var(--sea)}
 button.bar.dim{opacity:.45}
+.wbal{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:4px 0 10px}
+.wcur{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--paper)}
+.wcur b{display:block;font-family:var(--mono);font-size:18px;font-variant-numeric:tabular-nums}
+.wcur span{font-size:12px;color:var(--muted)}
+.wcur.neg b{color:var(--d4)}
+.wcur small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.wbtns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#wForm{margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
+#wHist{margin-top:8px}
 .exfilter{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin:0 0 6px}
 .exfilter b{color:var(--sea)}
 .exlist li.exedit{display:block;padding:6px 0 12px;border-bottom:1px dashed var(--line)}
@@ -544,6 +553,14 @@ details.card[open] summary{margin-bottom:6px}
         </div>
         <div class="act"><button class="go" id="exSubmit" type="submit">추가</button><button class="ghostbtn" id="exCancel" type="button">닫기</button><button class="ghostbtn" id="exClear" type="button">입력 지우기</button><span class="formmsg" id="exMsg">VND는 1,000동 ≈ 54원, USD는 1달러 ≈ 1,400원으로 환산해요</span></div>
       </form>
+    </div>
+
+    <div class="card" id="walletCard">
+      <h3>현금 지갑 <span class="cnt">넣은 현금 · 환전 − 현금 지출</span></h3>
+      <div class="wbal" id="wBal"></div>
+      <div class="wbtns"><button type="button" class="ghostbtn" data-w="in">+ 현금 넣기</button><button type="button" class="ghostbtn" data-w="fx">⇄ 환전</button><button type="button" class="ghostbtn" data-w="hist" aria-expanded="false">내역</button><span class="formmsg" id="wNote"></span></div>
+      <form id="wForm" class="exform" hidden novalidate></form>
+      <ul class="exlist" id="wHist" hidden></ul>
     </div>
 
     <div class="bk">
@@ -1337,6 +1354,72 @@ function bars(el,map,colorOf,kind){
 }
 /* tap a bar → show only those expenses (tap again or 전체 보기 to clear) */
 let exFilter=null;
+/* cash wallet: entries live in the expense sheet, marked [지갑] in the memo, and never count as spending */
+const WTAG='[지갑]';
+function isW(x){return (x.memo||'').startsWith(WTAG);}
+function wData(x){try{return JSON.parse((x.memo||'').slice(WTAG.length))||{};}catch(e){return {};}}
+const CURFMT={USD:v=>v.toLocaleString('en-US',{maximumFractionDigits:2}),VND:v=>Math.round(v).toLocaleString('ko-KR'),KRW:v=>Math.round(v).toLocaleString('ko-KR')};
+function walletBalances(){
+  const bal={},flow={};const add=(c,v)=>{bal[c]=(bal[c]||0)+v;};
+  store.expenses.forEach(x=>{
+    if(isW(x)){const d=wData(x);if(d.k==='fx'){add(x.cur,-Number(x.amount));add(d.to,Number(d.ta)||0);}else add(x.cur,Number(x.amount));flow[x.cur]=1;if(d.to)flow[d.to]=1;}
+    else if(payOf(x)==='현금'){add(x.cur,-Number(x.amount));flow[x.cur]=1;}
+  });
+  return {bal,flow};
+}
+function renderWallet(){
+  const {bal,flow}=walletBalances();const curs=['USD','VND','KRW'].filter(c=>flow[c]);
+  const spent={};store.expenses.forEach(x=>{if(!isW(x)&&payOf(x)==='현금')spent[x.cur]=(spent[x.cur]||0)+Number(x.amount);});
+  $('wBal').innerHTML=curs.length?curs.map(c=>{const v=bal[c]||0;return `<div class="wcur${v<0?' neg':''}"><span>${c} 남은 현금</span><b>${v<0?'−':''}${CURFMT[c](Math.abs(v))}</b><small>≈ ${won(Math.abs(v)*RATE[c])}원${spent[c]?` · 현금 지출 ${CURFMT[c](spent[c])}`:''}${v<0?' · 기록보다 더 썼어요':''}</small></div>`;}).join('')
+    :'<div class="empty">가져온 현금(예: 달러)을 "+ 현금 넣기"로 먼저 적어 주세요. 환전하면 "⇄ 환전"으로 적고, 현금으로 낸 지출은 여기서 자동으로 빠져요.</div>';
+  const ws=store.expenses.filter(isW).sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt));
+  const cash=store.expenses.filter(x=>!isW(x)&&payOf(x)==='현금');
+  $('wHist').innerHTML=ws.length||cash.length?[...ws.map(x=>{const d=wData(x);
+      return `<li><div class="t"><span class="cat">${d.k==='fx'?'환전':'넣기'}</span>${d.k==='fx'?`${x.cur} ${CURFMT[x.cur](Number(x.amount))} → ${d.to} ${CURFMT[d.to]?CURFMT[d.to](Number(d.ta)):d.ta}`:`${x.cur} ${CURFMT[x.cur](Number(x.amount))}`}</div><div class="a"></div>
+      <div class="m">${esc(x.date.slice(5).replace('-','/'))}${x.payer?' · '+esc(x.payer):''}${d.note?' · '+esc(d.note):''}${d.k==='fx'&&Number(x.amount)?` · 1${x.cur} = ${CURFMT[d.to](Number(d.ta)/Number(x.amount))}${d.to}`:''}</div>
+      <div><div class="rowbtns"><button class="del" type="button" data-wdel="${esc(x.id)}">삭제</button></div></div></li>`;}),
+    `<li class="empty">현금 지출 ${cash.length}건은 아래 지출 내역에서 "결제 수단별 → 현금"을 누르면 모아 볼 수 있어요</li>`].join(''):'<li class="empty">아직 내역이 없어요</li>';
+}
+function wForm(kind){
+  const f=$('wForm');const today=new Date().toLocaleDateString('sv-SE');
+  if(f.dataset.kind===kind&&!f.hidden){f.hidden=true;f.dataset.kind='';return;}
+  f.dataset.kind=kind;f.hidden=false;
+  const cur=(id,v)=>`<select class="inp" id="${id}">${['USD','VND','KRW'].map(c=>`<option${c===v?' selected':''}>${c}</option>`).join('')}</select>`;
+  f.innerHTML=kind==='in'
+    ?`<div class="f"><label for="wAmt">가져온 현금</label><div class="amt"><input class="inp" id="wAmt" inputmode="decimal" placeholder="예: 300">${cur('wCur','USD')}</div></div>
+      <div class="f"><label for="wDate">날짜</label><input class="inp" type="date" id="wDate" value="${today}"></div>
+      <div class="f wide"><label for="wMemo">메모 (선택)</label><input class="inp" id="wMemo" maxlength="60" placeholder="예: 한국에서 가져온 달러"></div>`
+    :`<div class="f"><label for="wAmt">낸 돈</label><div class="amt"><input class="inp" id="wAmt" inputmode="decimal" placeholder="예: 100">${cur('wCur','USD')}</div></div>
+      <div class="f"><label for="wTo">받은 돈</label><div class="amt"><input class="inp" id="wTo" inputmode="decimal" placeholder="예: 2,600,000">${cur('wToCur','VND')}</div></div>
+      <div class="f"><label for="wDate">날짜</label><input class="inp" type="date" id="wDate" value="${today}"></div>
+      <div class="f"><label for="wMemo">환전한 곳 (선택)</label><input class="inp" id="wMemo" maxlength="60" placeholder="예: 그랜드월드 환전소"></div>`;
+  f.innerHTML+=`<div class="act"><button class="go" type="submit">${kind==='in'?'넣기':'환전 기록'}</button><button class="ghostbtn" type="button" data-wclose>닫기</button><span class="formmsg" id="wMsg"></span></div>`;
+  $('wAmt').focus();
+}
+$('walletCard').addEventListener('click',e=>{
+  const b=e.target.closest('[data-w]');
+  if(b){const k=b.dataset.w;if(k==='hist'){const h=$('wHist');h.hidden=!h.hidden;b.setAttribute('aria-expanded',!h.hidden);b.textContent=h.hidden?'내역':'내역 닫기';}else wForm(k);return;}
+  if(e.target.closest('[data-wclose]')){$('wForm').hidden=true;$('wForm').dataset.kind='';return;}
+  const d=e.target.closest('[data-wdel]');
+  if(d){if(!d.dataset.armed){d.dataset.armed='1';d.textContent='정말 삭제';setTimeout(()=>{if(d.isConnected){delete d.dataset.armed;d.textContent='삭제';}},3000);return;}
+    const id=d.dataset.wdel;store.expenses=store.expenses.filter(x=>x.id!==id);renderExpenses();push({action:'deleteExpense',id});$('wNote').textContent='지갑 기록을 지웠어요';}
+});
+$('wForm').addEventListener('submit',async e=>{
+  e.preventDefault();const kind=$('wForm').dataset.kind,num=v=>Number(String(v).replace(/[,\s]/g,''));
+  const amt=num($('wAmt').value),cur=$('wCur').value,date=$('wDate').value,note=$('wMemo').value.trim();const m=$('wMsg');
+  if(!(amt>0)){m.textContent='금액을 숫자로 입력해 주세요';$('wAmt').focus();return;}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){m.textContent='날짜를 골라 주세요';return;}
+  let d={k:'in'},item=`지갑 · 현금 넣기 ${cur}`;
+  if(kind==='fx'){const ta=num($('wTo').value),to=$('wToCur').value;
+    if(!(ta>0)){m.textContent='받은 금액을 숫자로 입력해 주세요';$('wTo').focus();return;}
+    if(to===cur){m.textContent='서로 다른 통화로 골라 주세요';return;}
+    d={k:'fx',to,ta};item=`지갑 · 환전 ${cur}→${to}`;}
+  if(note)d.note=note;
+  const x={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),createdAt:new Date().toISOString(),date,item,cat:'기타',amount:amt,cur,payer:me(),memo:WTAG+JSON.stringify(d),photos:[]};
+  store.expenses.push(x);$('wForm').hidden=true;$('wForm').dataset.kind='';renderExpenses();
+  const ok=await push({action:'addExpense',expense:x});
+  $('wNote').textContent=ok?(kind==='fx'?`환전을 적었어요 · ${cur} ${CURFMT[cur](amt)} → ${d.to} ${CURFMT[d.to](d.ta)}`:`현금 ${cur} ${CURFMT[cur](amt)}을 넣었어요`):'저장하지 못했어요. 인터넷 연결을 확인해 주세요';
+});
 /* payment method: [현금]/[카드]/[앱·기타] tag at the start of the memo, or guessed from memo words */
 const PAYTAG=/^\[(현금|카드|앱·기타)\]\s*/;
 function payOf(x){const m=x.memo||'';const t=m.match(PAYTAG);if(t)return t[1];
@@ -1352,7 +1435,8 @@ function setExFilter(kind,val){
 }
 ['byCat','byPay','byPayer'].forEach(id=>$(id).addEventListener('click',e=>{const b=e.target.closest('[data-fk]');if(b)setExFilter(b.dataset.fk,b.dataset.fv);}));
 function renderExpenses(){
-  const xs=store.expenses.slice().sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt));
+  renderWallet();
+  const xs=store.expenses.filter(x=>!isW(x)).sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt));
   const total=xs.reduce((t,x)=>t+krw(x),0);
   document.getElementById('sumSpent').textContent=won(total)+'원';
   const left=BUDGET_MAX-total;
