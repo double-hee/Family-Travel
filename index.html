@@ -535,6 +535,7 @@ details.card[open] summary{margin-bottom:6px}
           <option>식비</option><option>교통</option><option>입장권</option><option>쇼핑</option><option>스파</option><option>숙소</option><option>항공</option><option>기타</option></select></div>
         <div class="f"><label for="exDate">날짜</label><input class="inp" type="date" id="exDate" min="2026-10-01" max="2026-12-31"></div>
         <div class="f"><label for="exPayer">낸 사람</label><input class="inp" id="exPayer" maxlength="30" list="payers" placeholder="이름"><datalist id="payers"></datalist></div>
+        <div class="f"><label for="exPay">결제 수단</label><select class="inp" id="exPay"><option value="">선택 안 함</option><option>현금</option><option>카드</option><option>앱·기타</option></select></div>
         <div class="f wide"><label for="exMemo">메모 (선택)</label><input class="inp" id="exMemo" maxlength="200" placeholder="예: 현금 결제"></div>
         <div class="f wide att" id="exAtt">
           <div class="atthead"><b>사진 첨부</b><button type="button" class="ghostbtn" data-att-add>+ 사진</button><span class="formmsg" data-att-msg>영수증, 메뉴판 등 · 여러 장 가능</span></div>
@@ -547,6 +548,7 @@ details.card[open] summary{margin-bottom:6px}
 
     <div class="bk">
       <div class="card"><h3>분류별</h3><div class="bars" id="byCat"></div></div>
+      <div class="card"><h3>결제 수단별</h3><div class="bars" id="byPay"></div></div>
       <div class="card"><h3>낸 사람별</h3><div class="bars" id="byPayer"></div></div>
     </div>
 
@@ -1335,12 +1337,20 @@ function bars(el,map,colorOf,kind){
 }
 /* tap a bar → show only those expenses (tap again or 전체 보기 to clear) */
 let exFilter=null;
+/* payment method: [현금]/[카드]/[앱·기타] tag at the start of the memo, or guessed from memo words */
+const PAYTAG=/^\[(현금|카드|앱·기타)\]\s*/;
+function payOf(x){const m=x.memo||'';const t=m.match(PAYTAG);if(t)return t[1];
+  if(/현금|cash/i.test(m))return '현금';
+  if(/카드|트래블|월렛|card|visa|master/i.test(m))return '카드';
+  if(/내 머니|페이|pay|앱/i.test(m))return '앱·기타';
+  return '미분류';}
+function memoText(x){return (x.memo||'').replace(PAYTAG,'');}
 function setExFilter(kind,val){
   exFilter=exFilter&&exFilter.kind===kind&&exFilter.val===val?null:{kind,val};
   renderExpenses();
   if(exFilter)$('exList').closest('.card').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
 }
-['byCat','byPayer'].forEach(id=>$(id).addEventListener('click',e=>{const b=e.target.closest('[data-fk]');if(b)setExFilter(b.dataset.fk,b.dataset.fv);}));
+['byCat','byPay','byPayer'].forEach(id=>$(id).addEventListener('click',e=>{const b=e.target.closest('[data-fk]');if(b)setExFilter(b.dataset.fk,b.dataset.fv);}));
 function renderExpenses(){
   const xs=store.expenses.slice().sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt));
   const total=xs.reduce((t,x)=>t+krw(x),0);
@@ -1349,10 +1359,12 @@ function renderExpenses(){
   document.getElementById('sumLeft').textContent=(left<0?'−':'')+won(Math.abs(left))+'원';
   document.getElementById('exCnt').textContent=xs.length+'건';
   const byCat={},byPayer={};
-  xs.forEach(x=>{byCat[x.cat]=(byCat[x.cat]||0)+krw(x);const p=x.payer||'미지정';byPayer[p]=(byPayer[p]||0)+krw(x);});
+  const byPay={};
+  xs.forEach(x=>{byCat[x.cat]=(byCat[x.cat]||0)+krw(x);const p=x.payer||'미지정';byPayer[p]=(byPayer[p]||0)+krw(x);const m=payOf(x);byPay[m]=(byPay[m]||0)+krw(x);});
+  bars(document.getElementById('byPay'),byPay,k=>({'현금':'--d2','카드':'--d1','앱·기타':'--d3'})[k]||'--muted','pay');
   bars(document.getElementById('byCat'),byCat,k=>CATC[k]||'--muted','cat');
   bars(document.getElementById('byPayer'),byPayer,()=> '--sea','payer');
-  const shown=exFilter?xs.filter(x=>exFilter.kind==='cat'?x.cat===exFilter.val:(x.payer||'미지정')===exFilter.val):xs;
+  const shown=exFilter?xs.filter(x=>exFilter.kind==='cat'?x.cat===exFilter.val:exFilter.kind==='pay'?payOf(x)===exFilter.val:(x.payer||'미지정')===exFilter.val):xs;
   const fl=$('exFilter');
   if(exFilter){const sum=shown.reduce((t,x)=>t+krw(x),0);fl.hidden=false;fl.innerHTML=`<span><b>${esc(exFilter.val)}</b> ${shown.length}건 · ${won(sum)}원</span><button type="button" class="ghostbtn" data-fclear>전체 보기</button>`;}
   else{fl.hidden=true;fl.innerHTML='';}
@@ -1360,7 +1372,7 @@ function renderExpenses(){
   document.getElementById('exList').innerHTML=shown.length?shown.map(x=>`<li data-eid="${esc(x.id)}"${x.id===editingId?' class="isedit"':''}>
     <div class="t"><span class="cat">${esc(x.cat)}</span>${esc(x.item)}</div>
     <div class="a">${won(krw(x))}원</div>
-    <div class="m">${esc(x.date.slice(5).replace('-','/'))}${x.payer?' · '+esc(x.payer):''}${x.memo?' · '+esc(x.memo):''}${x.photos&&x.photos.length?` <button type="button" class="pchip" data-ph="${esc(x.id)}">사진 ${x.photos.length}</button>`:''}</div>
+    <div class="m">${esc(x.date.slice(5).replace('-','/'))}${x.payer?' · '+esc(x.payer):''}${PAYTAG.test(x.memo||'')?' · '+payOf(x):''}${memoText(x)?' · '+esc(memoText(x)):''}${x.photos&&x.photos.length?` <button type="button" class="pchip" data-ph="${esc(x.id)}">사진 ${x.photos.length}</button>`:''}</div>
     <div>${x.cur!=='KRW'?`<div class="o">${Number(x.amount).toLocaleString('ko-KR')} ${x.cur}</div>`:''}<div class="rowbtns"><button class="edit" type="button" data-id="${esc(x.id)}">수정</button><button class="del" type="button" data-id="${esc(x.id)}">삭제</button></div></div>
   </li>`).join(''):'<li class="empty">아직 기록이 없어요. 위에서 첫 지출을 추가해 보세요.</li>';
   if(editingId)placeEditor();
@@ -1587,7 +1599,7 @@ $('exAddBtn').addEventListener('click',()=>{resetForm();exOpen();$('exAddBtn').h
 function resetForm(){
   editingId=null;$('exCard').classList.remove('editing');$('exTitle').textContent='지출 추가';unplaceEditor();
   $('exSubmit').textContent='추가';$('exCancel').textContent='닫기';$('exClear').hidden=false;
-  ['exItem','exAmt','exMemo'].forEach(i=>$(i).value='');
+  ['exItem','exAmt','exMemo'].forEach(i=>$(i).value='');$('exPay').value='';
   $('exDate').value=new Date().toLocaleDateString('sv-SE');$('exPayer').value=me();
   $('exThumb').hidden=true;$('exPhotoMsg').textContent='사진을 찍거나 고르면 항목·금액·날짜를 자동으로 채워요. 추가 전에 한 번 확인해 주세요';
   exAtt.discard();
@@ -1597,7 +1609,7 @@ function startEdit(id){
   editingId=id;$('exCard').classList.add('editing');$('exTitle').textContent='지출 수정';
   $('exSubmit').textContent='저장';$('exCancel').textContent='취소';$('exClear').hidden=true;
   $('exItem').value=x.item;$('exAmt').value=Number(x.amount).toLocaleString('ko-KR');$('exCur').value=x.cur;
-  $('exCat').value=x.cat;$('exDate').value=x.date;$('exPayer').value=x.payer||'';$('exMemo').value=x.memo||'';
+  $('exCat').value=x.cat;$('exDate').value=x.date;$('exPayer').value=x.payer||'';$('exMemo').value=memoText(x);{const p=payOf(x);$('exPay').value=p==='미분류'?'':p;}
   exAtt.set(x.photos);
   exOpen();msg.textContent='고친 뒤 저장을 눌러 주세요';$('exAddBtn').hidden=false;
   $('exThumb').hidden=true;$('exPhotoMsg').textContent='영수증 사진을 다시 올리면 이 지출 내용을 사진 기준으로 바꿔요';
@@ -1617,7 +1629,7 @@ form.addEventListener('submit',async e=>{
   if(!(amount>0)){msg.textContent='금액을 숫자로 입력해 주세요';$('exAmt').focus();return;}
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){msg.textContent='날짜를 골라 주세요';return;}
   if(exAtt.busy()){msg.textContent='사진을 올리는 중이에요. 잠시 후 다시 눌러 주세요';return;}
-  const fields={date,item,cat:$('exCat').value,amount,cur:$('exCur').value,payer:$('exPayer').value.trim(),memo:$('exMemo').value.trim(),photos:exAtt.get()};
+  const fields={date,item,cat:$('exCat').value,amount,cur:$('exCur').value,payer:$('exPayer').value.trim(),memo:(()=>{const m=$('exMemo').value.trim().replace(PAYTAG,''),p=$('exPay').value;return (p?`[${p}] `:'')+m;})().trim(),photos:exAtt.get()};
   exAtt.commit();
   let x,action;
   if(editingId){
