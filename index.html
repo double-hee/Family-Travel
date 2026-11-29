@@ -228,6 +228,7 @@ button.bar.dim{opacity:.45}
 .ghostbtn.sm{padding:3px 10px;font-size:12px;min-height:0}
 .wpanel{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
 .wph{margin:0 0 6px;font-size:14px}
+.wavg{margin:0 0 8px;font-size:13px;color:var(--sea);font-weight:600;line-height:1.5}
 .wlist{list-style:none;margin:0 0 10px;padding:0}
 .wlist li{padding:8px 0;border-bottom:1px dashed var(--line)}
 .wl1{display:flex;align-items:baseline;gap:8px}
@@ -1438,8 +1439,8 @@ function renderWallet(){
   if(wSel){
     const c=wSel,rows=[];
     st.es.forEach(e=>{
-      if(c==='KRW'){if(e.from==='KRW')rows.push({e,d:-e.fa,t:`${CNAME[e.to]}로 환전`,sub:`${money(e.to,e.ta)} 받음`});
-        else if(e.to==='KRW')rows.push({e,d:e.ta,t:`${CNAME[e.from]}를 원화로`,sub:`${money(e.from,e.fa)} 냄`});return;}
+      if(c==='KRW'){if(e.from==='KRW')rows.push({e,d:-e.fa,t:`${CNAME[e.to]}로 환전`,sub:`${money(e.to,e.ta)} 받음 · ${rateLine('KRW',e.fa,e.to,e.ta)}`});
+        else if(e.to==='KRW')rows.push({e,d:e.ta,t:`${CNAME[e.from]}를 원화로`,sub:`${money(e.from,e.fa)} 냄 · ${rateLine(e.from,e.fa,'KRW',e.ta)}`});return;}
       if(e.to===c)rows.push({e,d:e.ta,t:e.from?`${CNAME[e.from]} → ${CNAME[c]} 환전`:'현금 넣기',sub:e.from?`${money(e.from,e.fa)} 냄 · ${rateLine(e.from,e.fa,e.to,e.ta)}`:'원래 가진 현금'});
       if(e.from===c)rows.push({e,d:-e.fa,t:`${CNAME[c]} → ${CNAME[e.to]} 환전`,sub:`${money(e.to,e.ta)} 받음 · ${rateLine(e.from,e.fa,e.to,e.ta)}`});
     });
@@ -1447,7 +1448,9 @@ function renderWallet(){
     rows.forEach(o=>{o.date=o.date||o.e.date;o.at=o.at||o.e.at;});
     rows.sort((a,b)=>(a.date+a.at).localeCompare(b.date+b.at));
     let run=0;rows.forEach(o=>{run+=o.d;o.run=run;});
-    const head=c==='KRW'?`<p class="wph"><b>원화로 산 현금</b> · 합계 ${won(st.krw)}원</p>`
+    const avg=['USD','VND'].map(k=>{const xs=st.es.filter(e=>e.from==='KRW'&&e.to===k);if(!xs.length)return '';
+        const fa=xs.reduce((t,e)=>t+e.fa,0),ta=xs.reduce((t,e)=>t+e.ta,0);return `${CNAME[k]} 평균 ${rateLine('KRW',fa,k,ta)} (${money(k,ta)} · ${won(fa)}원)`;}).filter(Boolean);
+    const head=c==='KRW'?`<p class="wph"><b>원화로 산 현금</b> · 합계 ${won(st.krw)}원</p>${avg.length?`<p class="wavg">${avg.join('<br>')}</p>`:''}`
       :`<p class="wph"><b>${CNAME[c]} 지갑</b> · 남은 돈 ${money(c,st.bal[c]||0)}</p>`;
     $('wLedger').innerHTML=head+(rows.length?`<ul class="wlist">${rows.slice().reverse().map(o=>`<li${o.e?` data-wid="${esc(o.e.id)}"`:''}>
         <div class="wl1"><span class="wd">${esc(o.date.slice(5).replace('-','/'))}</span><span class="wt">${esc(o.t)}</span><b class="${o.d<0?'out':'in'}">${o.d<0?'−':'+'}${money(c,Math.abs(o.d))}</b></div>
