@@ -293,6 +293,7 @@ dialog.pv.bare .pvtop,dialog.pv.bare .pvhint{display:none}
 .move{display:grid;grid-template-columns:64px 1fr;gap:12px;padding-bottom:14px;position:relative}
 .move::before{content:"";position:absolute;left:71px;top:0;bottom:0;width:2px;background:var(--line)}
 .move .mv{grid-column:2;margin-left:16px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.move .dep{color:var(--sea);font-weight:700}
 .move .warn{flex-basis:100%;color:var(--d4);font-weight:700}
 .move .mv b{font-weight:700;color:var(--ink);background:var(--chip);border-radius:6px;padding:1px 7px}
 .stop .chg{font:inherit;font-size:11px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:6px;padding:1px 8px;cursor:pointer;margin-left:6px;vertical-align:2px}
@@ -883,7 +884,7 @@ const DEFAULT_PLAN=[
   {id:'p1a',day:'d1',time:'15:30',title:'인천공항 1터미널 도착',desc:'제주항공 카운터에서 수속',tip:'출발 2시간 30분 전 도착 권장',q:'Incheon International Airport Terminal 1'},
   {id:'p1b',day:'d1',time:'18:00',title:'인천 출발 · 7C2315',desc:'제주항공 직항'},
   {id:'p1c',day:'d1',time:'22:15',place:'airport',title:'푸꾸옥 국제공항 도착',desc:'입국 심사, 짐 찾기'},
-  {id:'p1d',day:'d1',time:'23:45',place:'hotel',title:'빈펄 리조트 앤 스파 체크인',desc:'늦은 체크인 요청해 둠 · 아이들 바로 재우기',move:'호텔 픽업 버스 (신청함 · 확정 답장 대기)'},
+  {id:'p1d',day:'d1',time:'23:45',place:'hotel',title:'빈펄 리조트 앤 스파 체크인',desc:'늦은 체크인 요청해 둠 · 아이들 바로 재우기',move:'호텔 픽업 버스'},
   {id:'s2a',day:'d2',time:'09:00',place:'hotel',title:'리조트 조식 · 느긋하게',desc:'첫날 밤 늦게 도착했으니 늦잠 자도 괜찮아요'},
   {id:'s2b',day:'d2',time:'10:00',place:'hotel',title:'리조트 수영장과 해변',desc:'아이들 물놀이 · 키즈클럽'},
   {id:'s2c',day:'d2',time:'14:20',place:'cooi',title:'점심 · 꼬이 (CO OI)',desc:'분짜, 쌀국수, 모닝글로리, 볶음밥 · 상하이 거리 SA-03-37',tip:'현금만 받는다는 후기 · 환전 먼저 · 계산서에 VAT 10% 붙어요'},
@@ -912,13 +913,13 @@ const DEFAULT_PLAN=[
   {id:'q2h',day:'d4',time:'11:15',place:'safari',title:'걸어서 보는 구역 · 먹이주기',desc:'기린·코끼리 먹이주기, 4세 딸은 트램으로',tip:'사파리 버스 투어 패스트트랙 · 날짜 변경 요청 중(11/28 → 11/30)'},
   {id:'q2b',day:'d4',time:'12:00',place:'safari',title:'점심 · 사파리 안 기린 레스토랑',desc:'버거·프라이드치킨·감자튀김, 분짜·짜조 · 먹으면서 기린 먹이주기(1인분 3만 동)',tip:'09:00~16:00 · 메뉴당 5만~20만 동 · 콤보 티켓의 간식권 쓰기 · 맛보다는 기린 체험 위주'},
   {id:'s4r',day:'d4',time:'13:15',place:'hotel',title:'리조트 복귀 · 캐리어 찾기',desc:'사파리에서 무료 셔틀로 리조트로',tip:'13:35 프라이빗 차량 출발'},
-  {id:'s4c',day:'d4',time:'14:15',place:'chuon',move:'프라이빗 차량 · 약 40분 (13:35 리조트 출발)',title:'촌촌 카페',desc:'언덕 위 뷰 카페에서 쉬기 · 캐리어는 차에 실어 둔 채로',tip:'프라이빗 차량: 리조트 → 촌촌 → 서울이발관 · 85만 동 + 5천 원'},
-  {id:'s4g',day:'d4',time:'15:30',place:'seoulbarber',move:'프라이빗 차량 · 약 10분',title:'서울이발관 도착 · 짐 맡기기',desc:'차에서 캐리어 내려 바로 맡기기',tip:'여기부터 저녁까지 전부 걸어서 다녀요'},
+  {id:'s4c',day:'d4',time:'14:15',place:'chuon',move:'프라이빗 차량',title:'촌촌 카페',desc:'언덕 위 뷰 카페에서 쉬기 · 캐리어는 차에 실어 둔 채로',tip:'프라이빗 차량: 리조트 → 촌촌 → 서울이발관 · 85만 동 + 5천 원'},
+  {id:'s4g',day:'d4',time:'15:30',place:'seoulbarber',move:'프라이빗 차량',title:'서울이발관 도착 · 짐 맡기기',desc:'차에서 캐리어 내려 바로 맡기기',tip:'여기부터 저녁까지 전부 걸어서 다녀요'},
   {id:'s4h',day:'d4',time:'15:45',place:'kingkong',title:'킹콩마트 본점 쇼핑',desc:'서울이발관 바로 옆 · 후추, 커피, 말린 망고, 과자, 기념품 · 정찰제, 카드 가능',tip:'가방은 입구에서 케이블 타이로 묶어요 · 산 물건은 서울이발관에 맡겨 두기'},
   {id:'s4i',day:'d4',time:'16:45',place:'kroks',title:'끄록스 · 옷 가게 구경',desc:'크록스 스타일 신발, 가족 휴양룩',tip:'현금 준비 · 여러 개 사면 흥정'},
   {id:'q4g',day:'d4',time:'17:15',place:'meo',title:'저녁 · 메오키친',desc:'반쎄오, 소고기 볶음밥, 짜조, 계란부침',tip:'도착하면 번호표부터 · 대체: 같은 길 마담킴(한식·베트남식)'},
   {id:'s4m',day:'d4',time:'18:30',place:'seoulbarber',title:'서울이발관 90분 · 샤워',desc:'90분 코스 4인 · 끝나고 샤워',tip:'끝나면 서울이발관 차량으로 공항 샌딩'},
-  {id:'q4i',day:'d4',time:'20:45',place:'airport',move:'서울이발관 공항 샌딩 · 약 20분',title:'공항 도착 · 탑승 수속',desc:'출발 2시간 30분 전'},
+  {id:'q4i',day:'d4',time:'20:45',place:'airport',move:'서울이발관 공항 샌딩',title:'공항 도착 · 탑승 수속',desc:'출발 2시간 30분 전'},
   {id:'q4j',day:'d4',time:'23:15',title:'푸꾸옥 출발 · 7C2316',desc:'12/1(화) 06:35 인천 1터미널 도착'}
 ];
 /* 예전 기본 일정 id — 저장된 변경분이 남아 있어도 무시 */
@@ -947,9 +948,12 @@ function dayList(k){return planEntries().filter(e=>dayKeys(k).indexOf(e.day)>=0)
 function km(a,b){const R=6371,t=Math.PI/180,dl=(b[0]-a[0])*t,dn=(b[1]-a[1])*t;
   const h=Math.sin(dl/2)**2+Math.cos(a[0]*t)*Math.cos(b[0]*t)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
 function moveText(fromId,toId,dayKey,override){
-  if(override){const k=override.indexOf(' · ');return k>0?{mode:override.slice(0,k),text:override.slice(k+3)}:{mode:'픽업',text:override};}
   const A=PLACES[fromId],B=PLACES[toId];if(!A||!B||fromId===toId)return null;
   const d=km(A.ll,B.ll)*1.25;
+  /* booked vehicle (e.move = "수단 · 메모"): name comes from the plan, time is always recomputed from the two places */
+  if(override){const k=override.indexOf(' · '),mode=k>0?override.slice(0,k):override,extra=k>0?override.slice(k+3):'';
+    const mins=Math.round(d/(d>10?45:28)*60)+3;
+    return {mode,text:`약 ${mins}분 · ${d<10?d.toFixed(1):Math.round(d)}km${extra?' · '+extra:''}`,mins,ride:1};}
   const car=false;
   if(A.cx==='vin'&&B.cx==='vin'&&!(car&&d>=0.9)){
     if(d<0.9)return {mode:'도보',text:`약 ${Math.max(3,Math.round(d/4*60))}분`,mins:Math.max(3,Math.round(d/4*60))};
@@ -957,7 +961,7 @@ function moveText(fromId,toId,dayKey,override){
   if(d<0.8)return {mode:'도보',text:`약 ${Math.max(3,Math.round(d/4*60))}분`,mins:Math.max(3,Math.round(d/4*60))};
   const mins=Math.round(d/(d>10?45:28)*60)+3, kmTxt=`${d<10?d.toFixed(1):Math.round(d)}km`;
   const vnd=Math.round((20000+15000*d)/10000)*10000;
-  return {mode:'Grab',text:`약 ${mins}분 · ${kmTxt} · 7인승 약 ${(vnd/10000).toFixed(0)}만 동`,mins};
+  return {mode:'Grab',text:`약 ${mins}분 · ${kmTxt} · 7인승 약 ${(vnd/10000).toFixed(0)}만 동`,mins,ride:1};
 }
 
 /* ---------- schedule rendering ---------- */
@@ -976,8 +980,10 @@ function stopHtml(e){
   return `<li class="stop" data-id="${esc(e.id)}"><div class="time">${esc(e.time)}</div><div class="body">
       <h3>${esc(e.title)}${e.added?'<span class="badge-new">추천에서 추가</span>':''}${chg}${mbtn}</h3>${e.desc?`<p>${esc(e.desc)}</p>`:''}${tip?`<span class="tip">${esc(tip)}</span>`:''}${memo}${links}<div class="pslot"></div></div></li>`;
 }
-function moveHtml(m,gap){if(!m)return '';const warn=m.mins&&gap!=null&&m.mins>gap?`<span class="warn">앞 일정과 ${gap}분 차이라 시간이 부족해요</span>`:'';
-  return `<li class="move" aria-label="이동"><div></div><div class="mv"><b>${esc(m.mode)}</b>${esc(m.text)}${warn}</div></li>`;}
+function moveHtml(m,gap,arrive){if(!m)return '';const warn=m.mins&&gap!=null&&m.mins>gap?`<span class="warn">앞 일정과 ${gap}분 차이라 시간이 부족해요</span>`:'';
+  /* car rides: latest departure so you arrive on time (recomputed whenever the plan changes) */
+  const dep=m.ride&&m.mins&&arrive?(()=>{const t=toMin(arrive)-m.mins;return `<span class="dep">늦어도 ${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')} 출발</span>`;})():'';
+  return `<li class="move" aria-label="이동"><div></div><div class="mv"><b>${esc(m.mode)}</b>${esc(m.text)}${dep}${warn}</div></li>`;}
 const toMin=t=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
 function renderDay(k){
   const key=k==='d4'?d4opt:k, ol=document.getElementById('tl-'+k);if(!ol)return;
@@ -988,7 +994,7 @@ function renderDay(k){
     if(m)html+=`<li class="move"><div class="time" style="font-size:11px">출발</div><div class="mv"><b>${esc(m.mode)}</b>숙소에서 ${esc(m.text)}</div></li>`;}
   list.forEach((e,i)=>{
     if(i>0&&e.place){const from=[...list.slice(0,i)].reverse().find(x=>x.place);
-      if(from)html+=moveHtml(moveText(from.place,e.place,key,e.move),toMin(e.time)-toMin(list[i-1].time));}
+      if(from)html+=moveHtml(moveText(from.place,e.place,key,e.move),toMin(e.time)-toMin(list[i-1].time),e.time);}
     html+=stopHtml(e);});
   ol.innerHTML=html||'<li class="empty">일정이 없어요</li>';
 }
