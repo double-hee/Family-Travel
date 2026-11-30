@@ -1023,12 +1023,12 @@ function stopHtml(e){
       <a class="btn map" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${gq(q)}">${ico.map}지도</a>
       <a class="btn pic" target="_blank" rel="noopener" href="https://www.google.com/search?tbm=isch&q=${gq(q)}">${ico.pic}사진</a></div>`:'';
   const chg=e.place&&e.place!=='airport'||e.added?`<button type="button" class="chg" data-pe="${esc(e.id)}">변경</button>`:'';
-  const tip=e.tip||(e.added&&p?p.info:'');
+  const tip=(e.tip||'').trim()||(e.added&&p?p.info:'');
   const m=(store.memos||{})[e.id],mt=m&&m.memo;
   const mbtn=mt?'':`<button type="button" class="mbtn" data-memo="${esc(e.id)}">메모</button>`;
   const memo=mt?`<button type="button" class="memo" data-memo="${esc(e.id)}" aria-label="메모 수정">${esc(mt)}<small>${m.by?esc(m.by)+' · ':''}눌러서 수정</small></button>`:'';
   return `<li class="stop" data-id="${esc(e.id)}"><div class="time">${esc(e.time)}</div><div class="body">
-      <h3>${esc(e.title)}${e.added?'<span class="badge-new">추천에서 추가</span>':''}${chg}${mbtn}</h3>${e.desc?`<p>${esc(e.desc)}</p>`:''}${tip?`<span class="tip">${esc(tip)}</span>`:''}${memo}${links}<div class="pslot"></div></div></li>`;
+      <h3>${esc(e.title)}${e.added?'<span class="badge-new">추천에서 추가</span>':''}${chg}${mbtn}</h3>${(e.desc||'').trim()?`<p>${esc(e.desc)}</p>`:''}${tip?`<span class="tip">${esc(tip)}</span>`:''}${memo}${links}<div class="pslot"></div></div></li>`;
 }
 function moveHtml(m,gap,arrive,stopId){if(!m)return '';const warn=m.mins&&gap!=null&&m.mins>gap?`<span class="warn">앞 일정과 ${gap}분 차이라 시간이 부족해요</span>`:'';
   /* car rides: latest departure so you arrive on time (recomputed whenever the plan changes) */
@@ -1162,6 +1162,9 @@ function openPicker(slot,opts){ /* opts: {entryId} or {place} */
         <div class="plrow"><input class="inp" data-plq placeholder="가게·장소 이름 (예: Mo Dao Man)" aria-label="장소 이름 검색" enterkeyhint="search"><button type="button" class="ghostbtn" data-pk="find">검색</button></div>
         <ul class="plres" data-plres></ul></div>
       <div class="pesec"><b>일정 이름</b><input class="inp" data-pltitle maxlength="100" value="${esc(e.title)}" aria-label="일정 이름"></div>
+      <div class="pesec"><b>자동 메모 <small data-plauto>(장소를 바꾸면 새로 채워져요)</small></b>
+        <textarea class="inp grow" data-pldesc maxlength="200" rows="1" aria-label="설명">${esc(e.desc||'')}</textarea>
+        <textarea class="inp grow" data-pltip maxlength="200" rows="1" aria-label="팁">${esc(e.tip||'')}</textarea></div>
       <span class="pmsg" role="status">${p&&p.info?esc(p.info):''}</span>
       <div class="peact"><button type="button" class="go" data-pk="save">저장</button><button type="button" class="ghostbtn" data-pk="cancel">취소</button><button type="button" class="ghostbtn pedel" data-pk="del">일정에서 빼기</button></div>
     </div>`
@@ -1181,6 +1184,13 @@ function openPicker(slot,opts){ /* opts: {entryId} or {place} */
       pk.querySelectorAll('[data-pk=pick]').forEach(x=>x.setAttribute('aria-pressed',x===b));
       const ti=pk.querySelector('[data-pltitle]'),old=ti.value,k=old.indexOf(' · ');ti.value=(k>0?old.slice(0,k+3):'')+r.name;
       pk.querySelector('.pmsg').textContent=`✓ ${r.name}을(를) 골랐어요 · 아래 저장을 눌러 주세요`;pk.querySelector('.pmsg').classList.add('ok');
+      const dEl=pk.querySelector('[data-pldesc]'),tEl=pk.querySelector('[data-pltip]'),au=pk.querySelector('[data-plauto]');
+      dEl.value=r.addr||'';tEl.value='';au.textContent='(새 장소 정보를 찾는 중…)';const ticket=newPlace;
+      describePlace(r,pk.querySelector('select').value).then(info=>{if(!pk.isConnected||newPlace!==ticket)return;
+        if(info&&(info.desc||info.tip)){if(info.desc)dEl.value=info.desc;if(info.tip)tEl.value=info.tip;au.textContent='(새 장소 기준으로 채웠어요 · 고칠 수 있어요)';}
+        else au.textContent='(정보를 찾지 못해 주소만 넣었어요 · 직접 고쳐도 돼요)';
+        [dEl,tEl].forEach(grow);});
+      [dEl,tEl].forEach(grow);
       pk.querySelector('[data-pk=save]').scrollIntoView({behavior:'smooth',block:'nearest'});return;}
     if(act==='del'){
       if(!b.dataset.armed){b.dataset.armed='1';b.textContent='정말 빼기';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='일정에서 빼기';}},3000);return;}
@@ -1188,11 +1198,18 @@ function openPicker(slot,opts){ /* opts: {entryId} or {place} */
     const d=pk.querySelector('select').value,t=pk.querySelector('input[type=time]').value;
     if(!/^\d{2}:\d{2}$/.test(t)){pk.querySelector('.pmsg').textContent='시간을 입력해 주세요';return;}
     if(e){const ti=pk.querySelector('[data-pltitle]'),title=ti&&ti.value.trim()||e.title;
-      saveEntry(Object.assign({},e,{day:d,time:t,title},newPlace?{place:newPlace,desc:newAddr||'지도에서 고른 장소',tip:'지도에서 고른 장소'}:{}));}
+      const dv=pk.querySelector('[data-pldesc]').value.trim(),tv=pk.querySelector('[data-pltip]').value.trim();
+      saveEntry(Object.assign({},e,{day:d,time:t,title,desc:dv||(newPlace?newAddr:e.desc)||' ',tip:tv||' '},newPlace?{place:newPlace}:{}));}
     else saveEntry({id:uid('p'),day:d,time:t,place:opts.place,title:p.n,desc:p.why,tip:p.info,added:true},true);
   });
 }
 /* name → Google Maps results (Apps Script geocoder), with OpenStreetMap as a backup */
+/* short Korean note for a picked place (Gemini + Google Search on the Apps Script side) */
+async function describePlace(r,day){
+  if(!API_URL)return null;
+  try{const res=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'describePlace',name:r.name,addr:r.addr||'',when:DAYNAMES[day]||''})});
+    const d=await res.json();return d.ok?d.info:null;}catch(e){return null;}
+}
 async function findPlaces(q,pk){
   const ul=pk.querySelector('[data-plres]'),msg=pk.querySelector('.pmsg');if(!q){msg.textContent='장소 이름을 입력해 주세요';return;}
   ul.innerHTML='<li class="empty">찾는 중이에요…</li>';let res=[],note='';
