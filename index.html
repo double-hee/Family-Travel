@@ -201,7 +201,10 @@ button.bar{font:inherit;color:inherit;text-align:left;background:none;border:0;b
 button.bar:hover{background:var(--chip)}
 button.bar.on{background:color-mix(in srgb,var(--sea) 14%,transparent);outline:1px solid var(--sea)}
 button.bar.dim{opacity:.45}
-.wbal{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 10px}
+.wbal{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px;margin:4px 0 10px}
+.wlab{font-size:12px;color:var(--muted)}
+.wseg.sm button{padding:4px 12px;min-height:30px;font-size:13px}
+#wFromBox,#wToBox{display:grid;gap:6px}
 .wtile{font:inherit;color:inherit;text-align:left;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--paper);cursor:pointer;min-width:0}
 .wtile:hover{border-color:var(--sea)}
 .wtile.on{border:2px solid var(--sea);padding:9px;background:color-mix(in srgb,var(--sea) 8%,var(--paper))}
@@ -576,6 +579,7 @@ details.card[open] summary{margin-bottom:6px}
         <div class="f"><label for="exDate">날짜</label><input class="inp" type="date" id="exDate" min="2026-10-01" max="2026-12-31"></div>
         <div class="f"><label for="exPayer">낸 사람</label><input class="inp" id="exPayer" maxlength="30" list="payers" placeholder="이름"><datalist id="payers"></datalist></div>
         <div class="f"><label for="exPay">결제 수단</label><select class="inp" id="exPay"><option value="">선택 안 함</option><option>현금</option><option>카드</option><option>앱·기타</option></select></div>
+        <div class="f" id="exPayCardBox" hidden><label for="exPayCard">어느 카드</label><select class="inp" id="exPayCard"></select></div>
         <div class="f wide"><label for="exMemo">메모 (선택)</label><input class="inp" id="exMemo" maxlength="200" placeholder="예: 현금 결제"></div>
         <div class="f wide att" id="exAtt">
           <div class="atthead"><b>사진 첨부</b><button type="button" class="ghostbtn" data-att-add>+ 사진</button><span class="formmsg" data-att-msg>영수증, 메뉴판 등 · 여러 장 가능</span></div>
@@ -587,9 +591,9 @@ details.card[open] summary{margin-bottom:6px}
     </div>
 
     <div class="card" id="walletCard">
-      <h3>현금 지갑 <span class="cnt">칸을 누르면 내역</span></h3>
+      <h3>현금 · 카드 지갑 <span class="cnt">칸을 누르면 내역</span></h3>
       <div class="wbal" id="wBal"></div>
-      <div class="wbtns" id="wActs"><button type="button" class="go" data-wfx>⇄ 환전 입력</button><button type="button" class="ghostbtn" data-win>+ 가진 현금 넣기</button><span class="formmsg" id="wNote" role="status"></span></div>
+      <div class="wbtns" id="wActs"><button type="button" class="go" data-wfx>⇄ 환전·충전 입력</button><button type="button" class="ghostbtn" data-win>+ 가진 돈 넣기</button><button type="button" class="ghostbtn" data-wcard>💳 체크카드 등록</button><span class="formmsg" id="wNote" role="status"></span></div>
       <form id="wForm" class="wform" hidden novalidate></form>
       <div id="wPanel" class="wpanel" hidden><div id="wLedger"></div><div class="wbtns" id="wPanelActs"></div></div>
     </div>
@@ -1385,143 +1389,179 @@ function bars(el,map,colorOf,kind){
 }
 /* tap a bar → show only those expenses (tap again or 전체 보기 to clear) */
 let exFilter=null;
-/* ===== cash wallet =====
-   Pockets: 달러(USD), 동(VND) hold cash; 원(KRW) shows the won spent to get that cash.
+/* ===== money wallet: cash + registered cards =====
+   Accounts: 'bank' (Korean account, won), 'cash', and each registered card (id).
    Entries live in the expense sheet with memo "[지갑]{json}" and never count as spending:
-     exchange  → cur/amount = what you gave, {k:'fx', to, ta, note}
-     cash in   → cur/amount = cash you already had, {k:'in', note}   (old entries may carry krw)
-   Cash spending = expenses whose payment method is 현금, taken from that currency. */
+     card      → {k:'card', name}                         (registration; amount 1 is a placeholder)
+     exchange  → cur/amount = what left, {k:'fx', fA, to, ta, tA, note}
+     money in  → cur/amount = money you already had, {k:'in', tA, note}   (old ones may carry krw)
+   Spending: expenses paid 현금 come out of cash, 카드 out of that card, in the expense's currency. */
 const WTAG='[지갑]';
 const CNAME={KRW:'원',USD:'달러',VND:'동'};
 function isW(x){return (x.memo||'').startsWith(WTAG);}
 function wData(x){try{return JSON.parse((x.memo||'').slice(WTAG.length))||{};}catch(e){return {};}}
 const CURFMT={USD:v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:2}),VND:v=>Math.round(v).toLocaleString('ko-KR'),KRW:v=>Math.round(v).toLocaleString('ko-KR')};
 const money=(c,v)=>v<0?'−'+money(c,-v):c==='USD'?'$'+CURFMT.USD(v):c==='KRW'?CURFMT.KRW(v)+'원':CURFMT.VND(v)+'동';
-/* every wallet entry as {from,fa,to,ta}; from=null means cash you already had */
+function wCards(){return store.expenses.filter(x=>isW(x)&&wData(x).k==='card').map(x=>({id:x.id,name:wData(x).name||'카드',x})).sort((a,b)=>(a.x.createdAt||'').localeCompare(b.x.createdAt||''));}
+function acctName(a){if(a==='bank')return '한국 계좌';if(a==='cash')return '현금';const c=wCards().find(v=>v.id===a);return c?c.name:'지운 카드';}
+/* every money move as {from:{a,c,v}|null, to:{a,c,v}} */
 function wEntries(){
-  return store.expenses.filter(isW).map(x=>{const d=wData(x),a=Number(x.amount)||0;
-    if(d.k==='fx')return {id:x.id,x,date:x.date,at:x.createdAt||'',from:x.cur,fa:a,to:d.to,ta:Number(d.ta)||0,note:d.note||''};
-    if(d.krw>0)return {id:x.id,x,date:x.date,at:x.createdAt||'',from:'KRW',fa:Number(d.krw),to:x.cur,ta:a,note:d.note||'',legacy:1};
-    return {id:x.id,x,date:x.date,at:x.createdAt||'',from:null,fa:0,to:x.cur,ta:a,note:d.note||''};
-  }).sort((a,b)=>(a.date+a.at).localeCompare(b.date+b.at));
+  return store.expenses.filter(isW).map(x=>{const d=wData(x),v=Number(x.amount)||0,base={id:x.id,x,date:x.date,at:x.createdAt||'',note:d.note||''};
+    if(d.k==='card')return null;
+    if(d.k==='fx')return Object.assign(base,{from:{a:d.fA||(x.cur==='KRW'?'bank':'cash'),c:x.cur,v},to:{a:d.tA||(d.to==='KRW'?'bank':'cash'),c:d.to,v:Number(d.ta)||0}});
+    if(d.krw>0)return Object.assign(base,{from:{a:'bank',c:'KRW',v:Number(d.krw)},to:{a:d.tA||'cash',c:x.cur,v}});
+    return Object.assign(base,{from:null,to:{a:d.tA||'cash',c:x.cur,v}});
+  }).filter(Boolean).sort((a,b)=>(a.date+a.at).localeCompare(b.date+b.at));
 }
-function cashSpends(){return store.expenses.filter(x=>!isW(x)&&payOf(x)==='현금'&&x.cur!=='KRW');}
-/* won value of each pocket, from what the cash actually cost */
+/* which account an expense came out of */
+function spendAcct(x){const p=payOf(x);if(p==='현금')return 'cash';if(p!=='카드')return null;
+  const cs=wCards(),id=cardIdOf(x);if(id&&cs.some(c=>c.id===id))return id;
+  const m=(x.memo||'').toLowerCase(),hit=cs.find(c=>m.includes(c.name.toLowerCase().slice(0,3)));return hit?hit.id:(cs.length===1?cs[0].id:null);}
+function wSpends(){return store.expenses.filter(x=>!isW(x)).map(x=>({x,a:spendAcct(x)})).filter(o=>o.a);}
 function wRates(es){const r={KRW:1},paid={},got={};
-  es.forEach(e=>{if(e.from&&r[e.from]&&e.ta>0&&e.to!=='KRW'){paid[e.to]=(paid[e.to]||0)+e.fa*r[e.from];got[e.to]=(got[e.to]||0)+e.ta;r[e.to]=paid[e.to]/got[e.to];}});
+  es.forEach(e=>{if(e.from&&r[e.from.c]&&e.to.v>0&&e.to.c!==e.from.c&&e.to.c!=='KRW'){paid[e.to.c]=(paid[e.to.c]||0)+e.from.v*r[e.from.c];got[e.to.c]=(got[e.to.c]||0)+e.to.v;r[e.to.c]=paid[e.to.c]/got[e.to.c];}});
   return r;}
-/* lower-value currency per 1 unit of the higher one, e.g. 1달러 = 26,000동 */
 function rateLine(from,fa,to,ta){
   if(!(fa>0&&ta>0)||!from||from===to)return '';
+  if((from==='KRW'&&to==='VND')||(from==='VND'&&to==='KRW')){const vnd=from==='VND'?fa:ta,krw=from==='KRW'?fa:ta;return `1만동 = ${Math.round(krw/vnd*10000).toLocaleString('ko-KR')}원`;}
   const hi=RATE[from]>=RATE[to]?from:to,lo=hi===from?to:from,per=hi===from?ta/fa:fa/ta;
   return `1${CNAME[hi]} = ${lo==='USD'?CURFMT.USD(per):Math.round(per).toLocaleString('ko-KR')}${CNAME[lo]}`;}
-/* last exchange rate between two currencies (either direction): units of `to` per 1 `from` */
-function lastRate(from,to){const es=wEntries().filter(e=>e.from&&((e.from===from&&e.to===to)||(e.from===to&&e.to===from)));
-  const e=es[es.length-1];if(!e||!(e.fa>0&&e.ta>0))return 0;return e.from===from?e.ta/e.fa:e.fa/e.ta;}
+function lastRate(from,to){if(from===to)return 1;const es=wEntries().filter(e=>e.from&&((e.from.c===from&&e.to.c===to)||(e.from.c===to&&e.to.c===from)));
+  const e=es[es.length-1];if(!e||!(e.from.v>0&&e.to.v>0))return 0;return e.from.c===from?e.to.v/e.from.v:e.from.v/e.to.v;}
 function wState(){
-  const es=wEntries(),bal={USD:0,VND:0},krwOut=[0];let used={};
-  es.forEach(e=>{if(e.from&&e.from!=='KRW')bal[e.from]-=e.fa;if(e.from==='KRW')krwOut[0]+=e.fa;
-    if(e.to==='KRW')krwOut[0]-=e.ta;else bal[e.to]=(bal[e.to]||0)+e.ta;used[e.to]=1;if(e.from)used[e.from]=1;});
-  cashSpends().forEach(x=>{bal[x.cur]=(bal[x.cur]||0)-Number(x.amount);used[x.cur]=1;});
-  return {es,bal,krw:krwOut[0],used,rate:wRates(es)};}
+  const es=wEntries(),bal={},add=(a,c,v)=>{(bal[a]=bal[a]||{})[c]=(bal[a][c]||0)+v;};
+  es.forEach(e=>{if(e.from)add(e.from.a,e.from.c,-e.from.v);add(e.to.a,e.to.c,e.to.v);});
+  wSpends().forEach(o=>add(o.a,o.x.cur,-Number(o.x.amount)));
+  return {es,bal,rate:wRates(es)};}
 
-let wSel=null;           // open pocket: 'USD' | 'VND' | 'KRW'
+let wSel=null;   // open pocket: 'cash:USD' | 'cash:VND' | 'cash:KRW' | 'bank' | card id
+function pocketRows(st,p){
+  const rows=[],inP=(s)=>s&&(p==='bank'?s.a==='bank':p.startsWith('cash:')?s.a==='cash'&&s.c===p.slice(5):s.a===p);
+  st.es.forEach(e=>{
+    const pair=e.from?`${acctName(e.from.a)} ${money(e.from.c,e.from.v)} → ${acctName(e.to.a)} ${money(e.to.c,e.to.v)}`:'';
+    const rl=e.from?rateLine(e.from.c,e.from.v,e.to.c,e.to.v):'';
+    const card=a=>a!=='cash'&&a!=='bank';
+    const title=!e.from?'가진 돈 넣기':e.from.c!==e.to.c?`${CNAME[e.from.c]} → ${CNAME[e.to.c]} 환전${card(e.to.a)?' (카드 충전)':''}`:card(e.to.a)?'카드 충전':card(e.from.a)&&e.to.a==='cash'?'ATM 출금':'옮기기';
+    if(inP(e.to))rows.push({e,c:e.to.c,d:e.to.v,t:title,sub:e.from?[pair,rl].filter(Boolean).join(' · '):'원래 가진 돈'});
+    if(inP(e.from))rows.push({e,c:e.from.c,d:-e.from.v,t:title,sub:[pair,rl].filter(Boolean).join(' · ')});
+  });
+  wSpends().forEach(o=>{if(inP({a:o.a,c:o.x.cur}))rows.push({x:o.x,c:o.x.cur,d:-Number(o.x.amount),t:o.x.item,sub:o.a==='cash'?'현금 지출':'카드 결제',date:o.x.date,at:o.x.createdAt||''});});
+  rows.forEach(o=>{o.date=o.date||o.e.date;o.at=o.at||o.e.at;});
+  rows.sort((a,b)=>(a.date+a.at).localeCompare(b.date+b.at));
+  const run={};rows.forEach(o=>{run[o.c]=(run[o.c]||0)+o.d;o.run=run[o.c];});
+  return rows;
+}
 function renderWallet(){
-  const st=wState(),r=c=>st.rate[c]||RATE[c];
-  const tile=(c)=>{const v=c==='KRW'?st.krw:st.bal[c]||0,neg=c!=='KRW'&&v<0,on=wSel===c;
-    const sub=c==='KRW'?'환전에 쓴 한국 돈':`남은 ${CNAME[c]}`;
-    const small=c==='KRW'?(st.es.some(e=>e.from==='KRW')?'눌러서 원화 환전 내역':'원 → 달러 환전을 적으면 보여요'):`≈ ${won(Math.abs(v)*r(c))}원${st.rate[c]&&c!=='KRW'?' · 산 값 기준':''}`;
-    return `<button type="button" class="wtile${on?' on':''}${neg?' neg':''}" data-wc="${c}" aria-expanded="${on}" aria-controls="wPanel"><span>${sub}</span><b>${neg?'−':''}${c==='USD'?'$'+CURFMT.USD(Math.abs(v)):CURFMT[c](Math.abs(v))}<i>${c==='USD'?'':CNAME[c]}</i></b><small>${neg?'기록보다 더 썼어요 · ':''}${small}</small></button>`;};
-  $('wBal').innerHTML=['USD','VND','KRW'].map(tile).join('');
+  const st=wState(),r=c=>st.rate[c]||RATE[c],cards=wCards();
+  const cashCurs=['USD','VND','KRW'].filter(c=>c!=='KRW'||(st.bal.cash&&st.bal.cash.KRW));
+  const tile=(p,label,lines,neg)=>`<button type="button" class="wtile${wSel===p?' on':''}${neg?' neg':''}" data-wc="${esc(p)}" aria-expanded="${wSel===p}" aria-controls="wPanel"><span>${label}</span>${lines}</button>`;
+  const amt=(c,v)=>`<b>${v<0?'−':''}${c==='USD'?'$'+CURFMT.USD(Math.abs(v)):CURFMT[c](Math.abs(v))}<i>${c==='USD'?'':CNAME[c]}</i></b>`;
+  let h=cashCurs.map(c=>{const v=(st.bal.cash||{})[c]||0;return tile('cash:'+c,`현금 ${CNAME[c]}`,amt(c,v)+`<small>${v<0?'기록보다 더 썼어요 · ':''}${c==='KRW'?'':`≈ ${won(Math.abs(v)*r(c))}원`}</small>`,v<0);}).join('');
+  h+=cards.map(cd=>{const b=st.bal[cd.id]||{},cs=Object.keys(b).filter(c=>Math.round(b[c]*100));const neg=cs.some(c=>b[c]<0);
+    return tile(cd.id,`💳 ${esc(cd.name)}`,(cs.length?cs.map(c=>amt(c,b[c])).join(''):'<b>0</b>')+`<small>${neg?'기록보다 더 썼어요':'카드 잔액'}${cs.length===1&&cs[0]!=='KRW'?` · ≈ ${won(Math.abs(b[cs[0]])*r(cs[0]))}원`:''}</small>`,neg);}).join('');
+  const spent=-(((st.bal.bank||{}).KRW)||0);
+  h+=tile('bank','한국 돈 사용',amt('KRW',spent)+'<small>환전·카드 충전 합계</small>',false);
+  $('wBal').innerHTML=h;
   // ledger for the open pocket
   const wf=$('wForm'),held=$('wLedger').contains(wf);if(held)$('wActs').after(wf);
+  if(wSel&&!(wSel==='bank'||wSel.startsWith('cash:')||cards.some(c=>c.id===wSel)))wSel=null;
   const pnl=$('wPanel');pnl.hidden=!wSel;
-  if(wSel){
-    const c=wSel,rows=[];
-    st.es.forEach(e=>{
-      if(c==='KRW'){if(e.from==='KRW')rows.push({e,d:-e.fa,t:`${CNAME[e.to]}로 환전`,sub:`${money(e.to,e.ta)} 받음 · ${rateLine('KRW',e.fa,e.to,e.ta)}`});
-        else if(e.to==='KRW')rows.push({e,d:e.ta,t:`${CNAME[e.from]}를 원화로`,sub:`${money(e.from,e.fa)} 냄 · ${rateLine(e.from,e.fa,'KRW',e.ta)}`});return;}
-      if(e.to===c)rows.push({e,d:e.ta,t:e.from?`${CNAME[e.from]} → ${CNAME[c]} 환전`:'현금 넣기',sub:e.from?`${money(e.from,e.fa)} 냄 · ${rateLine(e.from,e.fa,e.to,e.ta)}`:'원래 가진 현금'});
-      if(e.from===c)rows.push({e,d:-e.fa,t:`${CNAME[c]} → ${CNAME[e.to]} 환전`,sub:`${money(e.to,e.ta)} 받음 · ${rateLine(e.from,e.fa,e.to,e.ta)}`});
-    });
-    if(c!=='KRW')cashSpends().filter(x=>x.cur===c).forEach(x=>rows.push({x,d:-Number(x.amount),t:x.item,sub:'현금 지출',date:x.date,at:x.createdAt||''}));
-    rows.forEach(o=>{o.date=o.date||o.e.date;o.at=o.at||o.e.at;});
-    rows.sort((a,b)=>(a.date+a.at).localeCompare(b.date+b.at));
-    let run=0;rows.forEach(o=>{run+=o.d;o.run=run;});
-    const avg=['USD','VND'].map(k=>{const xs=st.es.filter(e=>e.from==='KRW'&&e.to===k);if(!xs.length)return '';
-        const fa=xs.reduce((t,e)=>t+e.fa,0),ta=xs.reduce((t,e)=>t+e.ta,0);return `${CNAME[k]} 평균 ${rateLine('KRW',fa,k,ta)} (${money(k,ta)} · ${won(fa)}원)`;}).filter(Boolean);
-    const head=c==='KRW'?`<p class="wph"><b>원화로 산 현금</b> · 합계 ${won(st.krw)}원</p>${avg.length?`<p class="wavg">${avg.join('<br>')}</p>`:''}`
-      :`<p class="wph"><b>${CNAME[c]} 지갑</b> · 남은 돈 ${money(c,st.bal[c]||0)}</p>`;
-    $('wLedger').innerHTML=head+(rows.length?`<ul class="wlist">${rows.slice().reverse().map(o=>`<li${o.e?` data-wid="${esc(o.e.id)}"`:''}>
-        <div class="wl1"><span class="wd">${esc(o.date.slice(5).replace('-','/'))}</span><span class="wt">${esc(o.t)}</span><b class="${o.d<0?'out':'in'}">${o.d<0?'−':'+'}${money(c,Math.abs(o.d))}</b></div>
-        <div class="wl2"><span>${esc(o.sub)}${o.e&&o.e.note?' · '+esc(o.e.note):''}</span>${c==='KRW'?'':`<span class="wrun">잔액 ${money(c,o.run)}</span>`}
-        ${o.e?`<button type="button" class="ghostbtn sm" data-wedit="${esc(o.e.id)}">수정</button>`:`<button type="button" class="ghostbtn sm" data-xedit="${esc(o.x.id)}">지출 수정</button>`}</div></li>`).join('')}</ul>`
-      :'<p class="empty">아직 기록이 없어요</p>');
-    if(held&&wf.dataset.edit){const li=document.querySelector(`#wLedger li[data-wid="${CSS.escape(wf.dataset.edit)}"]`);if(li)li.after(wf);}
-    $('wPanelActs').innerHTML=c==='KRW'?`<button type="button" class="ghostbtn" data-wnew="KRW">원 → 달러·동 환전 적기</button>`
-      :`<button type="button" class="ghostbtn" data-wnew="${c}">이 ${CNAME[c]}로 환전</button><button type="button" class="ghostbtn" data-wspend="${c}">${CNAME[c]} 현금 지출 적기</button>`;
-  }
+  if(!wSel)return;
+  const p=wSel,rows=pocketRows(st,p),isCard=!(p==='bank'||p.startsWith('cash:'));
+  let head;
+  if(p==='bank'){const avg=['USD','VND'].map(k=>{const xs=st.es.filter(e=>e.from&&e.from.a==='bank'&&e.to.c===k);if(!xs.length)return '';
+      const fa=xs.reduce((t,e)=>t+e.from.v,0),ta=xs.reduce((t,e)=>t+e.to.v,0);return `${CNAME[k]} 평균 ${rateLine('KRW',fa,k,ta)} (${money(k,ta)} · ${won(fa)}원)`;}).filter(Boolean);
+    head=`<p class="wph"><b>한국 돈 사용</b> (환전·카드 충전) · ${won(spent)}원</p>${avg.length?`<p class="wavg">${avg.join('<br>')}</p>`:''}`;}
+  else if(isCard){const b=st.bal[p]||{};head=`<p class="wph"><b>💳 ${esc(acctName(p))}</b> · 잔액 ${Object.keys(b).length?Object.keys(b).map(c=>money(c,b[c])).join(' · '):'0'}</p>`;}
+  else{const c=p.slice(5);head=`<p class="wph"><b>현금 ${CNAME[c]}</b> · 남은 돈 ${money(c,((st.bal.cash||{})[c])||0)}</p>`;}
+  $('wLedger').innerHTML=head+(rows.length?`<ul class="wlist">${rows.slice().reverse().map(o=>`<li${o.e?` data-wid="${esc(o.e.id)}"`:''}>
+      <div class="wl1"><span class="wd">${esc(o.date.slice(5).replace('-','/'))}</span><span class="wt">${esc(o.t)}</span><b class="${o.d<0?'out':'in'}">${o.d<0?'−':'+'}${money(o.c,Math.abs(o.d))}</b></div>
+      <div class="wl2"><span>${esc(o.sub)}${o.e&&o.e.note?' · '+esc(o.e.note):''}</span>${p==='bank'?'':`<span class="wrun">잔액 ${money(o.c,o.run)}</span>`}
+      ${o.e?`<button type="button" class="ghostbtn sm" data-wedit="${esc(o.e.id)}">수정</button>`:`<button type="button" class="ghostbtn sm" data-xedit="${esc(o.x.id)}">지출 수정</button>`}</div></li>`).join('')}</ul>`
+    :'<p class="empty">아직 기록이 없어요</p>');
+  if(held&&wf.dataset.edit){const li=document.querySelector(`#wLedger li[data-wid="${CSS.escape(wf.dataset.edit)}"]`);if(li)li.after(wf);}
+  $('wPanelActs').innerHTML=p==='bank'?`<button type="button" class="ghostbtn" data-wnew="bank:KRW">원 → 달러·동 환전 / 카드 충전</button>`
+    :isCard?`<button type="button" class="ghostbtn" data-wnew="bank:KRW>${esc(p)}">카드 충전</button><button type="button" class="ghostbtn" data-wnew="${esc(p)}:VND>cash">ATM 출금</button><button type="button" class="ghostbtn" data-wspend="${esc(p)}">카드 결제 적기</button><button type="button" class="ghostbtn" data-wcardedit="${esc(p)}">카드 이름 수정·삭제</button>`
+    :`<button type="button" class="ghostbtn" data-wnew="cash:${p.slice(5)}">이 ${CNAME[p.slice(5)]}로 환전</button><button type="button" class="ghostbtn" data-wspend="cash:${p.slice(5)}">${CNAME[p.slice(5)]} 현금 지출 적기</button>`;
 }
-/* one form for every case: 보낸 돈 [원|달러|동|없음] → 받은 돈 [원|달러|동] */
-const wf={from:'KRW',to:'USD',auto:false};
-function chips(name,val,withNone){return `<div class="wseg" role="radiogroup" aria-label="${name==='from'?'보낸 돈':'받은 돈'} 통화">${
-  (withNone?['KRW','USD','VND','NONE']:['KRW','USD','VND']).map(c=>`<button type="button" role="radio" aria-checked="${c===val}" data-${name}="${c}">${c==='NONE'?'없음 (가진 현금)':CNAME[c]}</button>`).join('')}</div>`;}
-function openWForm(opts){
-  const f=$('wForm');opts=opts||{};const today=new Date().toLocaleDateString('sv-SE');
-  const e=opts.edit?wEntries().find(v=>v.id===opts.edit):null;
-  wf.from=e?(e.from||'NONE'):opts.from||'KRW';wf.to=e?e.to:opts.to||(wf.from==='USD'?'VND':wf.from==='VND'?'USD':'USD');wf.auto=false;
-  if(wf.to===wf.from)wf.to=wf.from==='USD'?'VND':'USD';
-  f.dataset.edit=e?e.id:'';f.hidden=false;
-  f.innerHTML=`<p class="wft">${e?'환전 기록 수정':'환전 · 현금 입력'}</p>
-    <div class="receipt"><div class="rtxt"><button type="button" class="ghostbtn" data-wphoto><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>사진으로 채우기</button><span id="wPhotoMsg">환전 영수증·은행 앱 화면·지폐 사진</span></div></div><input type="file" id="wPhoto" accept="image/*" hidden>
-    <div class="wrow"><label for="wFa">보낸 돈</label>${chips('from',wf.from,true)}<div class="wamt" id="wFaBox"><input class="inp" id="wFa" inputmode="decimal" autocomplete="off" placeholder="금액"><span id="wFaU"></span></div></div>
-    <div class="wswap"><button type="button" class="ghostbtn sm" data-wswap aria-label="보낸 돈과 받은 돈 바꾸기">⇅ 바꾸기</button><span id="wRate" class="wrate"></span></div>
-    <div class="wrow"><label for="wTa">받은 돈</label>${chips('to',wf.to,false)}<div class="wamt"><input class="inp" id="wTa" inputmode="decimal" autocomplete="off" placeholder="금액"><span id="wTaU"></span></div></div>
+/* one form: 보낸 곳·통화 → 받은 곳·통화 ; 보낸 곳 '없음' = money you already had */
+const wf={fA:'bank',fC:'KRW',tA:'cash',tC:'USD',auto:false};
+function acctChips(side){const cs=wCards();const opts=side==='from'?['bank','cash',...cs.map(c=>c.id),'NONE']:['cash',...cs.map(c=>c.id),'bank'];
+  const cur=side==='from'?wf.fA:wf.tA;
+  return `<div class="wseg" role="radiogroup" aria-label="${side==='from'?'보낸 곳':'받은 곳'}">${opts.map(a=>`<button type="button" role="radio" aria-checked="${a===cur}" data-${side}a="${esc(a)}">${a==='NONE'?'없음 (가진 돈)':a==='bank'?'한국 계좌':a==='cash'?'현금':'💳 '+esc(acctName(a))}</button>`).join('')}</div>`;}
+function curChips(side){const a=side==='from'?wf.fA:wf.tA,cur=side==='from'?wf.fC:wf.tC;if(a==='bank'||a==='NONE')return '';
+  return `<div class="wseg sm" role="radiogroup" aria-label="통화">${['VND','USD','KRW'].map(c=>`<button type="button" role="radio" aria-checked="${c===cur}" data-${side}c="${c}">${CNAME[c]}</button>`).join('')}</div>`;}
+function drawWForm(){
+  const f=$('wForm'),keep={fa:$('wFa')?$('wFa').value:'',ta:$('wTa')?$('wTa').value:'',d:$('wDate')?$('wDate').value:'',m:$('wMemo')?$('wMemo').value:''};
+  $('wFromBox').innerHTML=acctChips('from')+curChips('from');$('wToBox').innerHTML=acctChips('to')+curChips('to');
+  $('wFaRow').hidden=wf.fA==='NONE';$('wFaU').textContent=CNAME[wf.fC]||'';$('wTaU').textContent=CNAME[wf.tC];
+  syncRate();
+}
+function syncRate(){const fa=wnum($('wFa').value),ta=wnum($('wTa').value);
+  const rl=wf.fA==='NONE'?'환전 없이 원래 가진 돈을 넣어요':wf.fC===wf.tC?(wf.fA===wf.tA?'':'같은 통화로 옮겨요 (충전·출금)'):rateLine(wf.fC,fa,wf.tC,ta);
+  $('wRate').textContent=rl+(wf.auto&&rl&&wf.fC!==wf.tC?' · 지난 환율로 계산 — 실제 금액으로 고쳐 주세요':'');}
+function openWForm(o){
+  o=o||{};const f=$('wForm'),today=new Date().toLocaleDateString('sv-SE');
+  const e=o.edit?wEntries().find(v=>v.id===o.edit):null;
+  if(e){wf.fA=e.from?e.from.a:'NONE';wf.fC=e.from?e.from.c:e.to.c;wf.tA=e.to.a;wf.tC=e.to.c;}
+  else Object.assign(wf,{fA:o.fA||'bank',fC:o.fC||'KRW',tA:o.tA||'cash',tC:o.tC||(o.fC==='USD'?'VND':o.fC==='VND'?'USD':'USD')});
+  if(wf.fA==='bank')wf.fC='KRW';if(wf.tA==='bank')wf.tC='KRW';wf.auto=false;
+  f.dataset.edit=e?e.id:'';f.dataset.mode='move';f.hidden=false;
+  f.innerHTML=`<p class="wft">${e?'기록 수정':'환전 · 충전 · 출금 입력'}</p>
+    <div class="receipt"><div class="rtxt"><button type="button" class="ghostbtn" data-wphoto><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>사진으로 채우기</button><span id="wPhotoMsg">환전 영수증·충전 내역·은행 앱 화면</span></div></div><input type="file" id="wPhoto" accept="image/*" hidden>
+    <div class="wrow"><span class="wlab">보낸 곳</span><div id="wFromBox"></div><div class="wamt" id="wFaRow"><input class="inp" id="wFa" inputmode="decimal" autocomplete="off" placeholder="보낸 금액" aria-label="보낸 금액"><span id="wFaU"></span></div></div>
+    <div class="wswap"><button type="button" class="ghostbtn sm" data-wswap aria-label="보낸 곳과 받은 곳 바꾸기">⇅ 바꾸기</button><span id="wRate" class="wrate" role="status"></span></div>
+    <div class="wrow"><span class="wlab">받은 곳</span><div id="wToBox"></div><div class="wamt"><input class="inp" id="wTa" inputmode="decimal" autocomplete="off" placeholder="받은 금액" aria-label="받은 금액"><span id="wTaU"></span></div></div>
     <div class="wrow2"><div class="f"><label for="wDate">날짜</label><input class="inp" type="date" id="wDate" value="${e?e.date:today}"></div>
     <div class="f"><label for="wMemo">어디서 (선택)</label><input class="inp" id="wMemo" maxlength="60" placeholder="예: 그랜드월드 환전소" value="${e?esc(e.note):''}"></div></div>
     <div class="act"><button class="go" type="submit">저장</button><button class="ghostbtn" type="button" data-wclose>취소</button>${e?'<button class="del" type="button" data-wdelete>삭제</button>':''}<span class="formmsg" id="wMsg"></span></div>`;
-  if(e){$('wFa').value=e.from?CURFMT[e.from](e.fa):'';$('wTa').value=CURFMT[e.to](e.ta);}
-  if(opts.fa)$('wFa').value=CURFMT[wf.from]?CURFMT[wf.from](opts.fa):opts.fa;
-  syncWForm();
-  if(e){const li=document.querySelector(`#wLedger li[data-wid="${CSS.escape(e.id)}"]`);if(li)li.after(f);else $('wActs').after(f);}
-  else $('wActs').after(f);
-  f.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});
-  (wf.from==='NONE'?$('wTa'):$('wFa')).focus();
+  if(e){$('wFa').value=e.from?CURFMT[e.from.c](e.from.v):'';$('wTa').value=CURFMT[e.to.c](e.to.v);}
+  drawWForm();placeWForm(e&&e.id);
+  (wf.fA==='NONE'?$('wTa'):$('wFa')).focus();
 }
+function openCardForm(id){
+  const f=$('wForm'),c=id?wCards().find(v=>v.id===id):null;f.dataset.edit=c?c.id:'';f.dataset.mode='card';f.hidden=false;
+  f.innerHTML=`<p class="wft">${c?'카드 수정':'체크카드 등록'}</p>
+    <div class="f"><label for="wCardName">카드 이름</label><input class="inp" id="wCardName" maxlength="20" placeholder="예: 트래블월렛, 트래블로그" value="${c?esc(c.name):''}"></div>
+    <p class="formmsg">등록하면 "카드 충전", "ATM 출금"으로 잔액을 관리하고, 지출에서 결제 수단을 이 카드로 고르면 잔액에서 빠져요.</p>
+    <div class="act"><button class="go" type="submit">${c?'저장':'등록'}</button><button class="ghostbtn" type="button" data-wclose>취소</button>${c?'<button class="del" type="button" data-wdelete>카드 삭제</button>':''}<span class="formmsg" id="wMsg"></span></div>`;
+  placeWForm();$('wCardName').focus();
+}
+function placeWForm(id){const f=$('wForm');const li=id&&document.querySelector(`#wLedger li[data-wid="${CSS.escape(id)}"]`);if(li)li.after(f);else $('wActs').after(f);
+  f.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});}
 const wnum=v=>Number(String(v||'').replace(/[,\s$원동]/g,''))||0;
-function syncWForm(){
-  const f=$('wForm');if(f.hidden||!$('wFa'))return;
-  f.querySelectorAll('[data-from]').forEach(b=>b.setAttribute('aria-checked',b.dataset.from===wf.from));
-  f.querySelectorAll('[data-to]').forEach(b=>{b.setAttribute('aria-checked',b.dataset.to===wf.to);b.disabled=b.dataset.to===wf.from;});
-  $('wFaBox').hidden=wf.from==='NONE';$('wFaU').textContent=CNAME[wf.from]||'';$('wTaU').textContent=CNAME[wf.to];
-  const fa=wnum($('wFa').value),ta=wnum($('wTa').value);
-  const rl=wf.from==='NONE'?'환전 없이 원래 가진 현금을 넣어요':rateLine(wf.from,fa,wf.to,ta);
-  $('wRate').textContent=rl+(wf.auto&&rl?' · 지난 환율로 계산 — 실제 받은 금액으로 고쳐 주세요':'');
-}
-function wAutoTo(){ // fill 받은 돈 from the last rate while the user hasn't typed it
-  if(wf.from==='NONE')return;const fa=wnum($('wFa').value),k=lastRate(wf.from,wf.to);
-  if(fa>0&&k>0&&(wf.auto||!$('wTa').value)){$('wTa').value=CURFMT[wf.to](fa*k);wf.auto=true;}}
+function wAutoTo(){if(wf.fA==='NONE')return;const fa=wnum($('wFa').value),k=lastRate(wf.fC,wf.tC);
+  if(fa>0&&k>0&&(wf.auto||!$('wTa').value)){$('wTa').value=CURFMT[wf.tC](fa*k);wf.auto=true;}}
+function closeWForm(){const f=$('wForm');f.hidden=true;f.dataset.edit='';f.dataset.mode='';f.innerHTML='';$('wActs').after(f);}
 $('walletCard').addEventListener('click',e=>{
-  const t=e.target;
-  const tl=t.closest('[data-wc]');if(tl){wSel=wSel===tl.dataset.wc?null:tl.dataset.wc;renderWallet();if(wSel)$('wPanel').scrollIntoView({behavior:'smooth',block:'nearest'});return;}
-  const nw=t.closest('[data-wnew]');if(nw){const c=nw.dataset.wnew;openWForm({from:c,to:c==='USD'?'VND':'USD'});return;}
-  if(t.closest('[data-wfx]')){openWForm({from:'KRW',to:'USD'});return;}
-  if(t.closest('[data-win]')){openWForm({from:'NONE',to:'USD'});return;}
-  const sp=t.closest('[data-wspend]');if(sp){resetForm();exOpen();$('exAddBtn').hidden=true;$('exPay').value='현금';$('exCur').value=sp.dataset.wspend;$('exCard').scrollIntoView({behavior:'smooth',block:'start'});$('exItem').focus();return;}
-  const xe=t.closest('[data-xedit]');if(xe){startEdit(xe.dataset.xedit);return;}
-  const ed=t.closest('[data-wedit]');if(ed){openWForm({edit:ed.dataset.wedit});return;}
-  const fb=t.closest('[data-from]');if(fb){wf.from=fb.dataset.from;if(wf.to===wf.from)wf.to=wf.from==='USD'?'VND':'USD';wf.auto=false;if(!$('wForm').dataset.edit)$('wTa').value='';wAutoTo();syncWForm();return;}
-  const tb=t.closest('[data-to]');if(tb&&!tb.disabled){wf.to=tb.dataset.to;wf.auto=false;if(!$('wForm').dataset.edit)$('wTa').value='';wAutoTo();syncWForm();return;}
-  if(t.closest('[data-wswap]')){if(wf.from==='NONE')return;[wf.from,wf.to]=[wf.to,wf.from];const a=$('wFa').value;$('wFa').value=$('wTa').value;$('wTa').value=a;wf.auto=false;syncWForm();return;}
+  const t=e.target,ds=n=>{const b=t.closest(`[data-${n}]`);return b?b.dataset[n.replace(/-./g,m=>m[1].toUpperCase())]:null;};
+  let v;
+  if((v=ds('wc'))!==null){wSel=wSel===v?null:v;renderWallet();if(wSel)$('wPanel').scrollIntoView({behavior:'smooth',block:'nearest'});return;}
+  if(t.closest('[data-wfx]')){openWForm({fA:'bank',fC:'KRW',tA:'cash',tC:'USD'});return;}
+  if(t.closest('[data-win]')){openWForm({fA:'NONE',tA:'cash',tC:'USD'});return;}
+  if(t.closest('[data-wcard]')){openCardForm();return;}
+  if((v=ds('wcardedit'))){openCardForm(v);return;}
+  if((v=ds('wnew'))){const [src,dst]=v.split('>');const [a,c]=src.split(':');const o={fA:a==='bank'||a==='cash'?a:a,fC:c||'KRW'};
+    if(a!=='bank'&&a!=='cash'){o.fA=a;o.fC=c||'VND';}
+    if(dst){o.tA=dst;o.tC=dst==='cash'?(c||'VND'):'VND';}else{o.tA='cash';o.tC=o.fC==='USD'?'VND':o.fC==='VND'?'USD':'USD';}
+    openWForm(o);return;}
+  if((v=ds('wspend'))){const [a,c]=v.split(':');resetForm();exOpen();$('exAddBtn').hidden=true;
+    if(a==='cash'){$('exPay').value='현금';$('exCur').value=c;}else{$('exPay').value='카드';syncPayCard();$('exPayCard').value=a;$('exCur').value='VND';}
+    $('exCard').scrollIntoView({behavior:'smooth',block:'start'});$('exItem').focus();return;}
+  if((v=ds('xedit'))){startEdit(v);return;}
+  if((v=ds('wedit'))){openWForm({edit:v});return;}
+  if((v=ds('froma'))){wf.fA=v;if(v==='bank')wf.fC='KRW';else if(wf.fC==='KRW'&&v!=='NONE')wf.fC=v==='cash'?'USD':'VND';if(v==='NONE')wf.fC=wf.tC;wf.auto=false;drawWForm();wAutoTo();syncRate();return;}
+  if((v=ds('toa'))){wf.tA=v;if(v==='bank')wf.tC='KRW';else if(wf.tC==='KRW')wf.tC='VND';wf.auto=false;if(!$('wForm').dataset.edit)$('wTa').value='';drawWForm();wAutoTo();syncRate();return;}
+  if((v=ds('fromc'))){wf.fC=v;wf.auto=false;drawWForm();wAutoTo();syncRate();return;}
+  if((v=ds('toc'))){wf.tC=v;wf.auto=false;if(!$('wForm').dataset.edit)$('wTa').value='';drawWForm();wAutoTo();syncRate();return;}
+  if(t.closest('[data-wswap]')){if(wf.fA==='NONE')return;[wf.fA,wf.tA]=[wf.tA,wf.fA];[wf.fC,wf.tC]=[wf.tC,wf.fC];const a=$('wFa').value;$('wFa').value=$('wTa').value;$('wTa').value=a;wf.auto=false;drawWForm();return;}
   if(t.closest('[data-wclose]')){closeWForm();return;}
   const del=t.closest('[data-wdelete]');if(del){if(!del.dataset.armed){del.dataset.armed='1';del.textContent='정말 삭제';setTimeout(()=>{if(del.isConnected){delete del.dataset.armed;del.textContent='삭제';}},3000);return;}
-    const id=$('wForm').dataset.edit;closeWForm();store.expenses=store.expenses.filter(x=>x.id!==id);renderExpenses();push({action:'deleteExpense',id});$('wNote').textContent='기록을 지웠어요';return;}
+    const id=$('wForm').dataset.edit;closeWForm();if(wSel===id)wSel=null;store.expenses=store.expenses.filter(x=>x.id!==id);renderExpenses();push({action:'deleteExpense',id});$('wNote').textContent='지웠어요';return;}
   if(t.closest('[data-wphoto]')){if(!API_URL){$('wPhotoMsg').textContent='사진 읽기는 공유 저장소에 연결된 사이트에서만 돼요';return;}$('wPhoto').click();}
 });
-$('walletCard').addEventListener('input',e=>{if(e.target.id==='wFa'){wAutoTo();syncWForm();}else if(e.target.id==='wTa'){wf.auto=false;syncWForm();}});
-$('walletCard').addEventListener('focusout',e=>{if(e.target.id==='wFa'||e.target.id==='wTa'){const v=wnum(e.target.value),c=e.target.id==='wFa'?wf.from:wf.to;if(v>0&&CURFMT[c])e.target.value=CURFMT[c](v);}});
-function closeWForm(){const f=$('wForm');f.hidden=true;f.dataset.edit='';f.innerHTML='';$('wActs').after(f);}
-/* photo → fields (Gemini via Apps Script) */
+$('walletCard').addEventListener('input',e=>{if(e.target.id==='wFa'){wAutoTo();syncRate();}else if(e.target.id==='wTa'){wf.auto=false;syncRate();}});
+$('walletCard').addEventListener('focusout',e=>{if(e.target.id==='wFa'||e.target.id==='wTa'){const v=wnum(e.target.value),c=e.target.id==='wFa'?wf.fC:wf.tC;if(v>0&&CURFMT[c])e.target.value=CURFMT[c](v);}});
 $('wForm').addEventListener('change',async e=>{
   if(e.target.id!=='wPhoto')return;const file=e.target.files&&e.target.files[0];e.target.value='';if(!file)return;
   const btn=$('wForm').querySelector('[data-wphoto]');btn.disabled=true;const t0=Date.now(),msg=t=>{if($('wPhotoMsg'))$('wPhotoMsg').textContent=t;};
@@ -1530,34 +1570,45 @@ $('wForm').addEventListener('change',async e=>{
     const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'readCash',image:dataUrl.split(',')[1],mime:'image/jpeg'})});
     const d=await r.json();if(!d.ok)throw new Error(/알 수 없는/.test(d.error||'')?'Code.gs를 새 버전으로 배포해 주세요':d.error);
     const f=d.fields;if(!(f.amount>0)){msg('금액을 찾지 못했어요. 직접 입력해 주세요');return;}
-    if(f.kind==='fx'){wf.from=f.cur;wf.to=f.toCur;$('wFa').value=CURFMT[f.cur](f.amount);$('wTa').value=f.toAmount?CURFMT[f.toCur](f.toAmount):'';}
-    else if(f.krw>0){wf.from='KRW';wf.to=f.cur;$('wFa').value=CURFMT.KRW(f.krw);$('wTa').value=CURFMT[f.cur](f.amount);}
-    else{wf.from='NONE';wf.to=f.cur;$('wFa').value='';$('wTa').value=CURFMT[f.cur](f.amount);}
-    if(wf.to===wf.from)wf.to=wf.from==='USD'?'VND':'USD';wf.auto=false;
-    if(f.date)$('wDate').value=f.date;if(f.note&&!$('wMemo').value)$('wMemo').value=f.note;syncWForm();
-    msg(`${((Date.now()-t0)/1000).toFixed(1)}초 만에 읽었어요. 맞는지 확인하고 저장해 주세요`);
+    if(f.kind==='fx'){wf.fC=f.cur;wf.tC=f.toCur;if(wf.fA==='bank'||wf.fA==='NONE')wf.fA='cash';$('wFa').value=CURFMT[f.cur](f.amount);$('wTa').value=f.toAmount?CURFMT[f.toCur](f.toAmount):'';}
+    else if(f.krw>0){wf.fA='bank';wf.fC='KRW';wf.tC=f.cur;$('wFa').value=CURFMT.KRW(f.krw);$('wTa').value=CURFMT[f.cur](f.amount);}
+    else{wf.fA='NONE';wf.tC=f.cur;$('wFa').value='';$('wTa').value=CURFMT[f.cur](f.amount);}
+    wf.auto=false;if(f.date)$('wDate').value=f.date;if(f.note&&!$('wMemo').value)$('wMemo').value=f.note;drawWForm();
+    msg(`${((Date.now()-t0)/1000).toFixed(1)}초 만에 읽었어요. 보낸 곳·받은 곳이 맞는지 확인하고 저장해 주세요`);
   }catch(err){msg('사진을 읽지 못했어요 · '+(err.message||'다시 시도해 주세요'));}
   finally{clearInterval(tick);const b=$('wForm').querySelector('[data-wphoto]');if(b)b.disabled=false;}
 });
 $('wForm').addEventListener('submit',async e=>{
-  e.preventDefault();const m=$('wMsg');
-  const fa=wnum($('wFa').value),ta=wnum($('wTa').value),date=$('wDate').value,note=$('wMemo').value.trim();
-  if(wf.from!=='NONE'&&!(fa>0)){m.textContent='보낸 금액을 입력해 주세요';$('wFa').focus();return;}
-  if(!(ta>0)){m.textContent='받은 금액을 입력해 주세요';$('wTa').focus();return;}
-  if(wf.from===wf.to){m.textContent='서로 다른 돈으로 골라 주세요';return;}
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){m.textContent='날짜를 골라 주세요';return;}
-  const none=wf.from==='NONE';
-  const d=none?{k:'in'}:{k:'fx',to:wf.to,ta};if(note)d.note=note;
-  const fields={date,item:none?`지갑 · 현금 넣기 ${wf.to}`:`지갑 · 환전 ${wf.from}→${wf.to}`,cat:'기타',amount:none?ta:fa,cur:none?wf.to:wf.from,memo:WTAG+JSON.stringify(d)};
-  const id=$('wForm').dataset.edit;let x,action;
-  if(id){x=store.expenses.find(v=>v.id===id);if(!x){m.textContent='이미 지워진 기록이에요';return;}Object.assign(x,fields);action='updateExpense';}
-  else{x=Object.assign({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),createdAt:new Date().toISOString(),payer:me(),photos:[]},fields);store.expenses.push(x);action='addExpense';}
-  const sel=none?wf.to:(wf.to==='KRW'?wf.from:wf.to);closeWForm();wSel=wSel||sel;renderExpenses();
-  const ok=await push({action,expense:x});
-  $('wNote').textContent=ok?(none?`${money(wf.to,ta)}을 넣었어요`:`${money(x.cur,fa)} → ${money(wf.to,ta)} 저장했어요`):'저장하지 못했어요. 인터넷 연결을 확인해 주세요';
+  e.preventDefault();const m=$('wMsg'),f=$('wForm'),id=f.dataset.edit;let x,action,note2;
+  if(f.dataset.mode==='card'){
+    const name=$('wCardName').value.trim();if(!name){m.textContent='카드 이름을 입력해 주세요';$('wCardName').focus();return;}
+    const fields={memo:WTAG+JSON.stringify({k:'card',name}),item:`지갑 · 카드 ${name}`};
+    if(id){x=store.expenses.find(v=>v.id===id);Object.assign(x,fields);action='updateExpense';}
+    else{x=Object.assign({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),createdAt:new Date().toISOString(),date:new Date().toLocaleDateString('sv-SE'),cat:'기타',amount:1,cur:'KRW',payer:me(),photos:[]},fields);store.expenses.push(x);action='addExpense';wSel=x.id;}
+    note2=`💳 ${name} ${id?'수정했어요':'등록했어요 · "카드 충전"으로 잔액을 넣어 주세요'}`;
+  }else{
+    const fa=wnum($('wFa').value),ta=wnum($('wTa').value),date=$('wDate').value,note=$('wMemo').value.trim(),none=wf.fA==='NONE';
+    if(!none&&!(fa>0)){m.textContent='보낸 금액을 입력해 주세요';$('wFa').focus();return;}
+    if(!(ta>0)){m.textContent='받은 금액을 입력해 주세요';$('wTa').focus();return;}
+    if(!none&&wf.fA===wf.tA&&wf.fC===wf.tC){m.textContent='보낸 곳과 받은 곳이 같아요';return;}
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){m.textContent='날짜를 골라 주세요';return;}
+    const d=none?{k:'in',tA:wf.tA}:{k:'fx',fA:wf.fA,to:wf.tC,ta,tA:wf.tA};if(note)d.note=note;
+    const fields={date,item:none?`지갑 · 가진 돈 ${acctName(wf.tA)} ${wf.tC}`:`지갑 · ${acctName(wf.fA)} ${wf.fC} → ${acctName(wf.tA)} ${wf.tC}`,cat:'기타',amount:none?ta:fa,cur:none?wf.tC:wf.fC,memo:WTAG+JSON.stringify(d)};
+    if(id){x=store.expenses.find(v=>v.id===id);if(!x){m.textContent='이미 지워진 기록이에요';return;}Object.assign(x,fields);action='updateExpense';}
+    else{x=Object.assign({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),createdAt:new Date().toISOString(),payer:me(),photos:[]},fields);store.expenses.push(x);action='addExpense';}
+    if(!wSel)wSel=wf.tA==='cash'?'cash:'+wf.tC:wf.tA;
+    note2=none?`${acctName(wf.tA)}에 ${money(wf.tC,ta)} 넣었어요`:`${acctName(wf.fA)} ${money(wf.fC,fa)} → ${acctName(wf.tA)} ${money(wf.tC,ta)} 저장했어요`;
+  }
+  closeWForm();renderExpenses();
+  const ok=await push({action,expense:x});$('wNote').textContent=ok?note2:'저장하지 못했어요. 인터넷 연결을 확인해 주세요';
 });
+/* expense form: pick which card paid */
+function syncPayCard(){const cs=wCards(),box=$('exPayCardBox');if(!box)return;const show=$('exPay').value==='카드'&&cs.length;box.hidden=!show;
+  if(show){const cur=$('exPayCard').value;$('exPayCard').innerHTML=cs.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')+'<option value="">다른 카드</option>';if(cur!==undefined&&[...$('exPayCard').options].some(o=>o.value===cur))$('exPayCard').value=cur;}}
+$('exPay').addEventListener('change',syncPayCard);
 /* payment method: [현금]/[카드]/[앱·기타] tag at the start of the memo, or guessed from memo words */
-const PAYTAG=/^\[(현금|카드|앱·기타)\]\s*/;
+const PAYTAG=/^\[(현금|카드|앱·기타)(?::([^\]]+))?\]\s*/;
+function cardIdOf(x){const t=(x.memo||'').match(PAYTAG);return t&&t[2]||'';}
 function payOf(x){const m=x.memo||'';const t=m.match(PAYTAG);if(t)return t[1];
   if(/현금|cash/i.test(m))return '현금';
   if(/카드|트래블|월렛|card|visa|master/i.test(m))return '카드';
@@ -1592,7 +1643,7 @@ function renderExpenses(){
   document.getElementById('exList').innerHTML=shown.length?shown.map(x=>`<li data-eid="${esc(x.id)}"${x.id===editingId?' class="isedit"':''}>
     <div class="t"><span class="cat">${esc(x.cat)}</span>${esc(x.item)}</div>
     <div class="a">${won(krw(x))}원</div>
-    <div class="m">${esc(x.date.slice(5).replace('-','/'))}${x.payer?' · '+esc(x.payer):''}${PAYTAG.test(x.memo||'')?' · '+payOf(x):''}${memoText(x)?' · '+esc(memoText(x)):''}${x.photos&&x.photos.length?` <button type="button" class="pchip" data-ph="${esc(x.id)}">사진 ${x.photos.length}</button>`:''}</div>
+    <div class="m">${esc(x.date.slice(5).replace('-','/'))}${x.payer?' · '+esc(x.payer):''}${PAYTAG.test(x.memo||'')?' · '+(cardIdOf(x)?'💳 '+esc(acctName(cardIdOf(x))):payOf(x)):''}${memoText(x)?' · '+esc(memoText(x)):''}${x.photos&&x.photos.length?` <button type="button" class="pchip" data-ph="${esc(x.id)}">사진 ${x.photos.length}</button>`:''}</div>
     <div>${x.cur!=='KRW'?`<div class="o">${Number(x.amount).toLocaleString('ko-KR')} ${x.cur}</div>`:''}<div class="rowbtns"><button class="edit" type="button" data-id="${esc(x.id)}">수정</button><button class="del" type="button" data-id="${esc(x.id)}">삭제</button></div></div>
   </li>`).join(''):'<li class="empty">아직 기록이 없어요. 위에서 첫 지출을 추가해 보세요.</li>';
   if(editingId)placeEditor();
@@ -1819,7 +1870,7 @@ $('exAddBtn').addEventListener('click',()=>{resetForm();exOpen();$('exAddBtn').h
 function resetForm(){
   editingId=null;$('exCard').classList.remove('editing');$('exTitle').textContent='지출 추가';unplaceEditor();
   $('exSubmit').textContent='추가';$('exCancel').textContent='닫기';$('exClear').hidden=false;
-  ['exItem','exAmt','exMemo'].forEach(i=>$(i).value='');$('exPay').value='';
+  ['exItem','exAmt','exMemo'].forEach(i=>$(i).value='');$('exPay').value='';syncPayCard();
   $('exDate').value=new Date().toLocaleDateString('sv-SE');$('exPayer').value=me();
   $('exThumb').hidden=true;$('exPhotoMsg').textContent='사진을 찍거나 고르면 항목·금액·날짜를 자동으로 채워요. 추가 전에 한 번 확인해 주세요';
   exAtt.discard();
@@ -1829,7 +1880,7 @@ function startEdit(id){
   editingId=id;$('exCard').classList.add('editing');$('exTitle').textContent='지출 수정';
   $('exSubmit').textContent='저장';$('exCancel').textContent='취소';$('exClear').hidden=true;
   $('exItem').value=x.item;$('exAmt').value=Number(x.amount).toLocaleString('ko-KR');$('exCur').value=x.cur;
-  $('exCat').value=x.cat;$('exDate').value=x.date;$('exPayer').value=x.payer||'';$('exMemo').value=memoText(x);{const p=payOf(x);$('exPay').value=p==='미분류'?'':p;}
+  $('exCat').value=x.cat;$('exDate').value=x.date;$('exPayer').value=x.payer||'';$('exMemo').value=memoText(x);{const p=payOf(x);$('exPay').value=p==='미분류'?'':p;syncPayCard();if(cardIdOf(x))$('exPayCard').value=cardIdOf(x);}
   exAtt.set(x.photos);
   exOpen();msg.textContent='고친 뒤 저장을 눌러 주세요';$('exAddBtn').hidden=false;
   $('exThumb').hidden=true;$('exPhotoMsg').textContent='영수증 사진을 다시 올리면 이 지출 내용을 사진 기준으로 바꿔요';
@@ -1849,7 +1900,7 @@ form.addEventListener('submit',async e=>{
   if(!(amount>0)){msg.textContent='금액을 숫자로 입력해 주세요';$('exAmt').focus();return;}
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){msg.textContent='날짜를 골라 주세요';return;}
   if(exAtt.busy()){msg.textContent='사진을 올리는 중이에요. 잠시 후 다시 눌러 주세요';return;}
-  const fields={date,item,cat:$('exCat').value,amount,cur:$('exCur').value,payer:$('exPayer').value.trim(),memo:(()=>{const m=$('exMemo').value.trim().replace(PAYTAG,''),p=$('exPay').value;return (p?`[${p}] `:'')+m;})().trim(),photos:exAtt.get()};
+  const fields={date,item,cat:$('exCat').value,amount,cur:$('exCur').value,payer:$('exPayer').value.trim(),memo:(()=>{const m=$('exMemo').value.trim().replace(PAYTAG,''),p=$('exPay').value,cid=p==='카드'&&!$('exPayCardBox').hidden?$('exPayCard').value:'';return (p?`[${p}${cid?':'+cid:''}] `:'')+m;})().trim(),photos:exAtt.get()};
   exAtt.commit();
   let x,action;
   if(editingId){
