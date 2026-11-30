@@ -296,10 +296,13 @@ dialog.pv.bare .pvtop,dialog.pv.bare .pvhint{display:none}
 .move .dep{color:var(--sea);font-weight:700}
 .plsearch{flex-basis:100%;display:grid;gap:6px;margin-top:6px;padding-top:8px;border-top:1px dashed var(--line)}
 .plrow{display:flex;gap:6px}.plrow .inp{flex:1;min-width:0}
-.plres{list-style:none;margin:0;padding:0;display:grid;gap:4px}
-.plres li{display:flex;gap:6px;align-items:stretch}
+.plres{list-style:none;margin:0;padding:0;display:grid;gap:6px;min-width:0}
+.plres:empty{display:none}
+.plres li{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;min-width:0}
 .plpick{flex:1;min-width:0;text-align:left;font:inherit;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer}
-.plpick[aria-pressed="true"]{border:2px solid var(--sea);background:color-mix(in srgb,var(--sea) 8%,var(--paper))}
+.plpick{min-height:48px}
+.plpick[aria-pressed="true"]{border:2px solid var(--sea);background:color-mix(in srgb,var(--sea) 10%,var(--paper))}
+.plpick[aria-pressed="true"] b::before{content:'✓ ';color:var(--sea)}
 .plpick b{display:block;font-size:14px}.plpick small{display:block;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plmap{align-self:center;font-size:12px;color:var(--sea)}
 .pltitle{display:grid;gap:4px;font-size:12px;color:var(--muted)}
@@ -323,6 +326,18 @@ dialog.pv.bare .pvtop,dialog.pv.bare .pvhint{display:none}
 .picker .go{padding:6px 12px;font-size:13px}
 .picker .ghostbtn{padding:5px 10px;font-size:13px}
 .picker .pmsg{flex-basis:100%;font-size:12px;color:var(--muted)}
+.picker .pmsg.ok{color:var(--sea);font-weight:700;font-size:13px}
+.pedit{display:grid;gap:12px;padding:12px;box-sizing:border-box;width:100%;max-width:100%}
+.pedit .inp,.pedit select,.pedit input{width:100%;min-width:0;box-sizing:border-box;font-size:15px;padding:8px 10px}
+.pesec{display:grid;gap:6px;min-width:0}
+.pesec>b{font-size:13px}.pesec>b small{font-weight:400;color:var(--muted)}
+.petime{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.stop .body{min-width:0}
+.pslot{min-width:0;max-width:100%}
+.pedit .plrow{display:grid;grid-template-columns:1fr auto;gap:6px}
+.peact{display:flex;gap:8px;flex-wrap:wrap;border-top:1px dashed var(--line);padding-top:10px}
+.peact .go{padding:8px 20px;font-size:15px}
+.peact .pedel{margin-left:auto;color:var(--d4)}
 /* picks */
 .pfilters{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
 .pfilters button{flex:none;font:inherit;font-size:13px;font-weight:500;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:999px;padding:5px 12px;cursor:pointer}
@@ -1140,17 +1155,22 @@ function openPicker(slot,opts){ /* opts: {entryId} or {place} */
   const day=e?e.day:(p.sug||['d2'])[0],time=e?e.time:(p.sug||[0,'12:00'])[1];
   planEditing=e?e.id:'new';
   const fixed=e&&(e.day==='d1');
-  slot.innerHTML=`<div class="picker" role="group" aria-label="일정 선택">
-    <select class="inp" aria-label="날짜">${Object.keys(DAYNAMES).map(k=>`<option value="${k}"${k===day?' selected':''}>${DAYNAMES[k]}</option>`).join('')}</select>
+  const dayOpts=Object.keys(DAYNAMES).map(k=>`<option value="${k}"${k===day?' selected':''}>${DAYNAMES[k]}</option>`).join('');
+  slot.innerHTML=e?`<div class="picker pedit" role="group" aria-label="일정 수정">
+      <div class="pesec"><b>시간</b><div class="petime"><select class="inp" aria-label="날짜">${dayOpts}</select><input class="inp" type="time" value="${esc(time)}" aria-label="시간"></div></div>
+      <div class="pesec"><b>장소 바꾸기 <small>(선택)</small></b>
+        <div class="plrow"><input class="inp" data-plq placeholder="가게·장소 이름 (예: Mo Dao Man)" aria-label="장소 이름 검색" enterkeyhint="search"><button type="button" class="ghostbtn" data-pk="find">검색</button></div>
+        <ul class="plres" data-plres></ul></div>
+      <div class="pesec"><b>일정 이름</b><input class="inp" data-pltitle maxlength="100" value="${esc(e.title)}" aria-label="일정 이름"></div>
+      <span class="pmsg" role="status">${p&&p.info?esc(p.info):''}</span>
+      <div class="peact"><button type="button" class="go" data-pk="save">저장</button><button type="button" class="ghostbtn" data-pk="cancel">취소</button><button type="button" class="ghostbtn pedel" data-pk="del">일정에서 빼기</button></div>
+    </div>`
+    :`<div class="picker" role="group" aria-label="일정 선택">
+    <select class="inp" aria-label="날짜">${dayOpts}</select>
     <input class="inp" type="time" value="${esc(time)}" aria-label="시간">
-    <button type="button" class="go" data-pk="save">${e?'저장':'넣기'}</button>
-    ${e?'<button type="button" class="ghostbtn" data-pk="del">일정에서 빼기</button>':''}
+    <button type="button" class="go" data-pk="save">넣기</button>
     <button type="button" class="ghostbtn" data-pk="cancel">취소</button>
-    <span class="pmsg">${p&&p.info?esc(p.info):''}</span>
-    ${e?`<div class="plsearch"><b>장소 바꾸기</b>
-      <div class="plrow"><input class="inp" data-plq placeholder="가게·장소 이름 (예: Mo Dao Man)" aria-label="장소 이름 검색"><button type="button" class="ghostbtn" data-pk="find">검색</button></div>
-      <ul class="plres" data-plres></ul>
-      <label class="pltitle">일정 이름<input class="inp" data-pltitle maxlength="100" value="${esc(e.title)}"></label></div>`:''}</div>`;
+    <span class="pmsg">${p&&p.info?esc(p.info):''}</span></div>`;
   const pk=slot.querySelector('.picker');let newPlace=null,newAddr='';
   pk.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.matches('[data-plq]')){ev.preventDefault();findPlaces(ev.target.value.trim(),pk);}});
   pk.addEventListener('click',ev=>{const b=ev.target.closest('[data-pk]');if(!b)return;
@@ -1160,11 +1180,12 @@ function openPicker(slot,opts){ /* opts: {entryId} or {place} */
     if(act==='pick'){const r=JSON.parse(b.dataset.r);newPlace=`@${r.lat.toFixed(4)},${r.lng.toFixed(4)}|${r.name.slice(0,20)}`;newAddr=r.addr||'';
       pk.querySelectorAll('[data-pk=pick]').forEach(x=>x.setAttribute('aria-pressed',x===b));
       const ti=pk.querySelector('[data-pltitle]'),old=ti.value,k=old.indexOf(' · ');ti.value=(k>0?old.slice(0,k+3):'')+r.name;
-      pk.querySelector('.pmsg').textContent=`선택: ${r.name} · 저장을 누르면 바뀌어요`;return;}
+      pk.querySelector('.pmsg').textContent=`✓ ${r.name}을(를) 골랐어요 · 아래 저장을 눌러 주세요`;pk.querySelector('.pmsg').classList.add('ok');
+      pk.querySelector('[data-pk=save]').scrollIntoView({behavior:'smooth',block:'nearest'});return;}
     if(act==='del'){
       if(!b.dataset.armed){b.dataset.armed='1';b.textContent='정말 빼기';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='일정에서 빼기';}},3000);return;}
       removeEntry(e);return;}
-    const d=pk.querySelector('select').value,t=pk.querySelector('input').value;
+    const d=pk.querySelector('select').value,t=pk.querySelector('input[type=time]').value;
     if(!/^\d{2}:\d{2}$/.test(t)){pk.querySelector('.pmsg').textContent='시간을 입력해 주세요';return;}
     if(e){const ti=pk.querySelector('[data-pltitle]'),title=ti&&ti.value.trim()||e.title;
       saveEntry(Object.assign({},e,{day:d,time:t,title},newPlace?{place:newPlace,desc:newAddr||'지도에서 고른 장소',tip:'지도에서 고른 장소'}:{}));}
