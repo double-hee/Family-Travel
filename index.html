@@ -294,6 +294,15 @@ dialog.pv.bare .pvtop,dialog.pv.bare .pvhint{display:none}
 .move::before{content:"";position:absolute;left:71px;top:0;bottom:0;width:2px;background:var(--line)}
 .move .mv{grid-column:2;margin-left:16px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .move .dep{color:var(--sea);font-weight:700}
+.plsearch{flex-basis:100%;display:grid;gap:6px;margin-top:6px;padding-top:8px;border-top:1px dashed var(--line)}
+.plrow{display:flex;gap:6px}.plrow .inp{flex:1;min-width:0}
+.plres{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.plres li{display:flex;gap:6px;align-items:stretch}
+.plpick{flex:1;min-width:0;text-align:left;font:inherit;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer}
+.plpick[aria-pressed="true"]{border:2px solid var(--sea);background:color-mix(in srgb,var(--sea) 8%,var(--paper))}
+.plpick b{display:block;font-size:14px}.plpick small{display:block;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plmap{align-self:center;font-size:12px;color:var(--sea)}
+.pltitle{display:grid;gap:4px;font-size:12px;color:var(--muted)}
 .mvchg{font:inherit;font-size:11px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:6px;padding:1px 8px;cursor:pointer}
 .mvchg:hover{color:var(--sea);border-color:var(--sea)}
 .mvpick{grid-column:2;margin:6px 0 0 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -933,6 +942,16 @@ const DAYSHORT={d1:'1일차',d2:'2일차',d3:'3일차',d4:'4일차',d4a:'4일차
 const gq=s=>encodeURIComponent(s);
 
 /* merged plan: defaults overridden by stored changes, plus added entries */
+/* places picked from a map search live in the plan as "@lat,lng|이름" (fits the 40-char place column) */
+function customPlace(key){
+  if(PLACES[key]||!/^@-?\d/.test(key||''))return PLACES[key];
+  const m=key.slice(1).split('|'),ll=m[0].split(',').map(Number),name=m[1]||'선택한 장소';if(ll.length!==2||ll.some(isNaN))return null;
+  /* the built-in map pins around Grand World sit ~0.8km off true GPS, so shift real coordinates there onto the same grid */
+  const GW_REAL=[10.3255,103.8595],GW_SITE=PLACES.grand.ll;let p=ll;
+  if(km(ll,GW_REAL)<2.5)p=[ll[0]+GW_SITE[0]-GW_REAL[0],ll[1]+GW_SITE[1]-GW_REAL[1]];
+  const vin=['grand','safari','wonders','hotel'].some(k=>PLACES[k]&&km(p,PLACES[k].ll)<3);
+  return PLACES[key]={n:name,cat:'custom',area:vin?'north':'dd',q:`${name} ${ll[0]},${ll[1]}`,ll:p,cx:vin?'vin':undefined,score:0,why:'',info:'',custom:true};
+}
 function planEntries(){
   const out=[],seen={},P2=store.plan||{};
   DEFAULT_PLAN.forEach(d=>{seen[d.id]=1;const r=P2[d.id];if(r&&r.deleted)return;
@@ -943,6 +962,7 @@ function planEntries(){
   const dup=new Set(DEFAULT_PLAN.filter(d=>d.place).map(d=>d.place+'|'+nd(d.day)));
   Object.keys(P2).forEach(id=>{const r=P2[id];if(seen[id]||RETIRED.has(id)||r.deleted||!r.place||!r.day||dup.has(r.place+'|'+nd(r.day)))return;
     out.push({id,day:r.day,time:r.time,place:r.place,title:r.title||(PLACES[r.place]||{}).n||'',desc:r.desc||'',tip:r.tip||'',added:true});});
+  out.forEach(e=>{if(e.place&&e.place[0]==='@')customPlace(e.place);});
   return out.filter(e=>!e.place||PLACES[e.place]);
 }
 const dayKeys=k=>k==='d4'?['d4','d4a','d4b']:k==='d4a'?['d4','d4a']:k==='d4b'?['d4','d4b']:[k];
@@ -1126,19 +1146,43 @@ function openPicker(slot,opts){ /* opts: {entryId} or {place} */
     <button type="button" class="go" data-pk="save">${e?'저장':'넣기'}</button>
     ${e?'<button type="button" class="ghostbtn" data-pk="del">일정에서 빼기</button>':''}
     <button type="button" class="ghostbtn" data-pk="cancel">취소</button>
-    <span class="pmsg">${p&&p.info?esc(p.info):''}</span></div>`;
-  const pk=slot.querySelector('.picker');
+    <span class="pmsg">${p&&p.info?esc(p.info):''}</span>
+    ${e?`<div class="plsearch"><b>장소 바꾸기</b>
+      <div class="plrow"><input class="inp" data-plq placeholder="가게·장소 이름 (예: Mo Dao Man)" aria-label="장소 이름 검색"><button type="button" class="ghostbtn" data-pk="find">검색</button></div>
+      <ul class="plres" data-plres></ul>
+      <label class="pltitle">일정 이름<input class="inp" data-pltitle maxlength="100" value="${esc(e.title)}"></label></div>`:''}</div>`;
+  const pk=slot.querySelector('.picker');let newPlace=null,newAddr='';
+  pk.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.matches('[data-plq]')){ev.preventDefault();findPlaces(ev.target.value.trim(),pk);}});
   pk.addEventListener('click',ev=>{const b=ev.target.closest('[data-pk]');if(!b)return;
     const act=b.dataset.pk;
     if(act==='cancel'){planEditing=null;renderPlan();return;}
+    if(act==='find'){findPlaces(pk.querySelector('[data-plq]').value.trim(),pk);return;}
+    if(act==='pick'){const r=JSON.parse(b.dataset.r);newPlace=`@${r.lat.toFixed(4)},${r.lng.toFixed(4)}|${r.name.slice(0,20)}`;newAddr=r.addr||'';
+      pk.querySelectorAll('[data-pk=pick]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+      const ti=pk.querySelector('[data-pltitle]'),old=ti.value,k=old.indexOf(' · ');ti.value=(k>0?old.slice(0,k+3):'')+r.name;
+      pk.querySelector('.pmsg').textContent=`선택: ${r.name} · 저장을 누르면 바뀌어요`;return;}
     if(act==='del'){
       if(!b.dataset.armed){b.dataset.armed='1';b.textContent='정말 빼기';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='일정에서 빼기';}},3000);return;}
       removeEntry(e);return;}
     const d=pk.querySelector('select').value,t=pk.querySelector('input').value;
     if(!/^\d{2}:\d{2}$/.test(t)){pk.querySelector('.pmsg').textContent='시간을 입력해 주세요';return;}
-    if(e)saveEntry(Object.assign({},e,{day:d,time:t}));
+    if(e){const ti=pk.querySelector('[data-pltitle]'),title=ti&&ti.value.trim()||e.title;
+      saveEntry(Object.assign({},e,{day:d,time:t,title},newPlace?{place:newPlace,desc:newAddr||'지도에서 고른 장소',tip:'지도에서 고른 장소'}:{}));}
     else saveEntry({id:uid('p'),day:d,time:t,place:opts.place,title:p.n,desc:p.why,tip:p.info,added:true},true);
   });
+}
+/* name → Google Maps results (Apps Script geocoder), with OpenStreetMap as a backup */
+async function findPlaces(q,pk){
+  const ul=pk.querySelector('[data-plres]'),msg=pk.querySelector('.pmsg');if(!q){msg.textContent='장소 이름을 입력해 주세요';return;}
+  ul.innerHTML='<li class="empty">찾는 중이에요…</li>';let res=[],note='';
+  try{if(API_URL){const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'findPlace',q})});
+      const d=await r.json();if(d.ok)res=(d.places||[]).map(x=>Object.assign(x,{src:'구글'}));else if(/알 수 없는/.test(d.error||''))note='Code.gs를 새로 배포하면 구글 지도 결과가 나와요';}}catch(e){}
+  try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ko&viewbox=103.8,10.5,104.15,9.9&bounded=1&q='+encodeURIComponent(q));
+    const d=await r.json();d.forEach(x=>{const lat=+x.lat,lng=+x.lon;if(res.some(y=>km([y.lat,y.lng],[lat,lng])<0.05))return;
+      res.push({name:x.name||x.display_name.split(',')[0],addr:x.display_name,lat,lng,src:'OSM'});});}catch(e){}
+  if(!res.length){ul.innerHTML=`<li class="empty">결과가 없어요. 영어나 베트남어 이름으로 다시 찾아 보세요${note?' · '+note:''}</li>`;return;}
+  ul.innerHTML=res.slice(0,8).map(r=>`<li><button type="button" class="plpick" data-pk="pick" aria-pressed="false" data-r="${esc(JSON.stringify({name:r.name,lat:r.lat,lng:r.lng,addr:(r.addr||'').split(',').slice(0,3).join(',').slice(0,90)}))}"><b>${esc(r.name)}</b><small>${esc(r.addr)}</small></button>
+    <a class="plmap" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${r.lat},${r.lng}">지도</a></li>`).join('')+(note?`<li class="empty">${note}</li>`:'');
 }
 function saveEntry(e,isNew){
   store.plan[e.id]=Object.assign({},store.plan[e.id]||{},{day:e.day,time:e.time,place:e.place||'',title:e.title||'',desc:e.desc||'',tip:e.tip||'',deleted:false,by:me(),at:now()});
