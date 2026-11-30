@@ -294,6 +294,11 @@ dialog.pv.bare .pvtop,dialog.pv.bare .pvhint{display:none}
 .move::before{content:"";position:absolute;left:71px;top:0;bottom:0;width:2px;background:var(--line)}
 .move .mv{grid-column:2;margin-left:16px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .move .dep{color:var(--sea);font-weight:700}
+.mvchg{font:inherit;font-size:11px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:6px;padding:1px 8px;cursor:pointer}
+.mvchg:hover{color:var(--sea);border-color:var(--sea)}
+.mvpick{grid-column:2;margin:6px 0 0 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mvpick .wseg{flex-basis:100%}
+.mvpick .inp{flex:1;min-width:160px}
 .move .warn{flex-basis:100%;color:var(--d4);font-weight:700}
 .move .mv b{font-weight:700;color:var(--ink);background:var(--chip);border-radius:6px;padding:1px 7px}
 .stop .chg{font:inherit;font-size:11px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:6px;padding:1px 8px;cursor:pointer;margin-left:6px;vertical-align:2px}
@@ -947,9 +952,20 @@ function dayList(k){return planEntries().filter(e=>dayKeys(k).indexOf(e.day)>=0)
 /* transport between two places */
 function km(a,b){const R=6371,t=Math.PI/180,dl=(b[0]-a[0])*t,dn=(b[1]-a[1])*t;
   const h=Math.sin(dl/2)**2+Math.cos(a[0]*t)*Math.cos(b[0]*t)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
-function moveText(fromId,toId,dayKey,override){
+/* travel mode chosen by the family (saved as memo "mv:<stop id>"), else the plan's booked vehicle, else automatic */
+const MOVE_MODES=['도보','Grab','택시','프라이빗 차량','단지 셔틀','픽업·샌딩'];
+function moveChoice(id){const m=(store.memos||{})['mv:'+id];return m&&m.memo||'';}
+function modeCalc(mode,d){const kmTxt=`${d<10?d.toFixed(1):Math.round(d)}km`;
+  if(mode==='도보'){const mins=Math.max(3,Math.round(d/4*60));return {mode,text:`약 ${mins}분 · ${kmTxt}`,mins};}
+  if(mode==='단지 셔틀'){const mins=Math.round(d/20*60)+5;return {mode,text:`약 ${mins}분 · 리조트 무료 셔틀·버기`,mins};}
+  const mins=Math.round(d/(d>10?45:28)*60)+3;
+  if(mode==='Grab'){const vnd=Math.round((20000+15000*d)/10000)*10000;return {mode,text:`약 ${mins}분 · ${kmTxt} · 7인승 약 ${(vnd/10000).toFixed(0)}만 동`,mins,ride:1};}
+  return {mode,text:`약 ${mins}분 · ${kmTxt}`,mins,ride:1};}
+function moveText(fromId,toId,dayKey,override,stopId){
   const A=PLACES[fromId],B=PLACES[toId];if(!A||!B||fromId===toId)return null;
   const d=km(A.ll,B.ll)*1.25;
+  const pick=stopId&&moveChoice(stopId);
+  if(pick){const r=modeCalc(MOVE_MODES.includes(pick)?pick:pick,d);r.picked=1;return r;}
   /* booked vehicle (e.move = "수단 · 메모"): name comes from the plan, time is always recomputed from the two places */
   if(override){const k=override.indexOf(' · '),mode=k>0?override.slice(0,k):override,extra=k>0?override.slice(k+3):'';
     const mins=Math.round(d/(d>10?45:28)*60)+3;
@@ -980,10 +996,11 @@ function stopHtml(e){
   return `<li class="stop" data-id="${esc(e.id)}"><div class="time">${esc(e.time)}</div><div class="body">
       <h3>${esc(e.title)}${e.added?'<span class="badge-new">추천에서 추가</span>':''}${chg}${mbtn}</h3>${e.desc?`<p>${esc(e.desc)}</p>`:''}${tip?`<span class="tip">${esc(tip)}</span>`:''}${memo}${links}<div class="pslot"></div></div></li>`;
 }
-function moveHtml(m,gap,arrive){if(!m)return '';const warn=m.mins&&gap!=null&&m.mins>gap?`<span class="warn">앞 일정과 ${gap}분 차이라 시간이 부족해요</span>`:'';
+function moveHtml(m,gap,arrive,stopId){if(!m)return '';const warn=m.mins&&gap!=null&&m.mins>gap?`<span class="warn">앞 일정과 ${gap}분 차이라 시간이 부족해요</span>`:'';
   /* car rides: latest departure so you arrive on time (recomputed whenever the plan changes) */
   const dep=m.ride&&m.mins&&arrive?(()=>{const t=toMin(arrive)-m.mins;return `<span class="dep">늦어도 ${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')} 출발</span>`;})():'';
-  return `<li class="move" aria-label="이동"><div></div><div class="mv"><b>${esc(m.mode)}</b>${esc(m.text)}${dep}${warn}</div></li>`;}
+  const chg=stopId?`<button type="button" class="mvchg" data-mv="${esc(stopId)}" aria-label="이동 수단 바꾸기">수단 변경</button>`:'';
+  return `<li class="move" aria-label="이동" data-mvfor="${esc(stopId||'')}"><div></div><div class="mv"><b>${esc(m.mode)}</b>${esc(m.text)}${dep}${chg}${warn}</div></li>`;}
 const toMin=t=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
 function renderDay(k){
   const key=k==='d4'?d4opt:k, ol=document.getElementById('tl-'+k);if(!ol)return;
@@ -994,7 +1011,7 @@ function renderDay(k){
     if(m)html+=`<li class="move"><div class="time" style="font-size:11px">출발</div><div class="mv"><b>${esc(m.mode)}</b>숙소에서 ${esc(m.text)}</div></li>`;}
   list.forEach((e,i)=>{
     if(i>0&&e.place){const from=[...list.slice(0,i)].reverse().find(x=>x.place);
-      if(from)html+=moveHtml(moveText(from.place,e.place,key,e.move),toMin(e.time)-toMin(list[i-1].time),e.time);}
+      if(from)html+=moveHtml(moveText(from.place,e.place,key,e.move,e.id),toMin(e.time)-toMin(list[i-1].time),e.time,e.id);}
     html+=stopHtml(e);});
   ol.innerHTML=html||'<li class="empty">일정이 없어요</li>';
 }
@@ -1161,6 +1178,23 @@ function syncTodos(placeId,adding){
   renderTodo();
 }
 /* per-stop memo */
+/* change how you get to a stop */
+function openMoveEdit(li,id){
+  document.querySelectorAll('.picker').forEach(p=>p.remove());planEditing='mv:'+id;
+  const cur=moveChoice(id),custom=cur&&!MOVE_MODES.includes(cur)?cur:'';
+  const box=document.createElement('div');box.className='picker mvpick';box.setAttribute('role','group');box.setAttribute('aria-label','이동 수단');
+  box.innerHTML=`<div class="wseg">${['자동',...MOVE_MODES].map(m=>`<button type="button" role="radio" aria-checked="${(m==='자동'&&!cur)||m===cur}" data-mvset="${m}">${m==='자동'?'기본 (계획대로)':m}</button>`).join('')}</div>
+    <input class="inp" maxlength="30" placeholder="직접 입력 (예: 서울이발관 공항 샌딩)" value="${esc(custom)}" data-mvtext>
+    <button type="button" class="go" data-mvsave>저장</button><button type="button" class="ghostbtn" data-mvcancel>취소</button>`;
+  li.querySelector('.mv').after(box);
+  let sel=cur&&MOVE_MODES.includes(cur)?cur:custom?'':'자동';
+  box.addEventListener('click',ev=>{const b=ev.target.closest('[data-mvset]');
+    if(b){sel=b.dataset.mvset;box.querySelectorAll('[data-mvset]').forEach(x=>x.setAttribute('aria-checked',x===b));box.querySelector('[data-mvtext]').value='';return;}
+    if(ev.target.closest('[data-mvcancel]')){planEditing=null;renderPlan();return;}
+    if(ev.target.closest('[data-mvsave]')){const txt=box.querySelector('[data-mvtext]').value.trim(),v=txt||(sel==='자동'?'':sel);
+      planEditing=null;saveMemo('mv:'+id,v,v?`이동 수단을 ${v}(으)로 바꿨어요`:'이동 수단을 기본으로 되돌렸어요');}});
+  box.querySelector('[data-mvtext]').addEventListener('input',()=>box.querySelectorAll('[data-mvset]').forEach(x=>x.setAttribute('aria-checked','false')));
+}
 function openMemo(slot,id){
   document.querySelectorAll('.picker').forEach(p=>p.remove());
   const cur=((store.memos||{})[id]||{}).memo||'';planEditing='memo:'+id;
@@ -1176,14 +1210,15 @@ function openMemo(slot,id){
     if(act==='del'&&!b.dataset.armed){b.dataset.armed='1';b.textContent='정말 지우기';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='메모 지우기';}},3000);return;}
     saveMemo(id,act==='del'?'':ta.value.trim());});
 }
-function saveMemo(id,text){
+function saveMemo(id,text,msg){
   if(text)store.memos[id]={memo:text,by:me(),at:now()};else delete store.memos[id];
-  planEditing=null;renderPlan();flashPlan(text?'메모를 저장했어요':'메모를 지웠어요');
+  planEditing=null;renderPlan();flashPlan(msg||(text?'메모를 저장했어요':'메모를 지웠어요'));
   push({action:'saveMemo',id,memo:text,by:me()});
 }
 let flashTimer=null;
 function flashPlan(msg){const n=document.getElementById('planNote');if(!n)return;n.textContent=msg;n.hidden=false;clearTimeout(flashTimer);flashTimer=setTimeout(()=>{n.hidden=true;},4000);}
 document.addEventListener('click',ev=>{
+  const mv=ev.target.closest('[data-mv]');if(mv){openMoveEdit(mv.closest('.move'),mv.dataset.mv);return;}
   const mm=ev.target.closest('[data-memo]');if(mm){openMemo(mm.closest('.stop').querySelector('.pslot'),mm.dataset.memo);return;}
   const ch=ev.target.closest('[data-pe]');if(ch){const host=ch.closest('.stop,.pc');openPicker(host.querySelector('.pslot'),{entryId:ch.dataset.pe});return;}
   const ad=ev.target.closest('[data-add]');if(ad){openPicker(ad.closest('.pc').querySelector('.pslot'),{place:ad.dataset.add});}
