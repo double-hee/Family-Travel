@@ -251,6 +251,11 @@ button.bar.dim{opacity:.45}
 .pchip2{flex:none;font:inherit;text-align:left;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:10px;padding:8px 12px;cursor:pointer}
 .pchip2 b{display:block;font-size:14px}.pchip2 small{display:block;font-size:12px;color:var(--muted);font-family:var(--mono)}
 .pchip2.on{border:2px solid var(--sea);padding:7px 11px;background:color-mix(in srgb,var(--sea) 8%,var(--paper))}
+.rsum{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin:4px 0}
+.rsum b{font-family:var(--mono)}.rsum .bad b{color:var(--d4)}.rsum .okc b{color:var(--d1)}
+.rc.missing .wl2>span:first-child,.rc.charge .wl2>span:first-child{color:var(--d4)}
+.rc.retag .wl2>span:first-child,.rc.extra .wl2>span:first-child{color:#b26a00}
+.rc.ok .wl2>span:first-child{color:var(--d1)}
 .exfilter{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin:0 0 6px}
 .exfilter b{color:var(--sea)}
 .exlist li.exedit{display:block;padding:6px 0 12px;border-bottom:1px dashed var(--line)}
@@ -601,6 +606,7 @@ details.card[open] summary{margin-bottom:6px}
       <div class="wbtns" id="wActs"><button type="button" class="go" data-wfx>⇄ 환전·충전 입력</button><button type="button" class="ghostbtn" data-win>+ 가진 돈 넣기</button><button type="button" class="ghostbtn" data-wcard>💳 체크카드 등록</button><span class="formmsg" id="wNote" role="status"></span></div>
       <form id="wForm" class="wform" hidden novalidate></form>
       <div id="wPanel" class="wpanel" hidden><div id="wLedger"></div><div class="wbtns" id="wPanelActs"></div></div>
+      <div id="wRecon" class="wpanel" hidden></div>
     </div>
 
     </div>
@@ -1601,6 +1607,7 @@ function renderWallet(){
   const spent=-(((st.bal.bank||{}).KRW)||0);
   h+=tile('bank','한국 돈 사용',amt('KRW',spent)+'<small>환전·카드 충전 합계</small>',false);
   $('wBal').innerHTML=h;
+  if(typeof renderRecon==='function'&&reconOpen)renderRecon();
   // ledger for the open pocket
   const wf=$('wForm'),held=$('wLedger').contains(wf);if(held)$('wActs').after(wf);
   if(wSel&&!(wSel==='bank'||wSel.startsWith('cash:')||cards.some(c=>c.id===wSel)))wSel=null;
@@ -1620,7 +1627,7 @@ function renderWallet(){
     :'<p class="empty">아직 기록이 없어요</p>');
   if(held&&wf.dataset.edit){const li=document.querySelector(`#wLedger li[data-wid="${CSS.escape(wf.dataset.edit)}"]`);if(li)li.after(wf);}
   $('wPanelActs').innerHTML=p==='bank'?`<button type="button" class="ghostbtn" data-wnew="bank:KRW">원 → 달러·동 환전 / 카드 충전</button>`
-    :isCard?`<button type="button" class="ghostbtn" data-wnew="bank:KRW>${esc(p)}">카드 충전</button><button type="button" class="ghostbtn" data-wnew="${esc(p)}:VND>cash">ATM 출금</button><button type="button" class="ghostbtn" data-wspend="${esc(p)}">카드 결제 적기</button><button type="button" class="ghostbtn" data-wcardedit="${esc(p)}">카드 이름 수정·삭제</button>`
+    :isCard?`<button type="button" class="ghostbtn" data-wnew="bank:KRW>${esc(p)}">카드 충전</button><button type="button" class="ghostbtn" data-wnew="${esc(p)}:VND>cash">ATM 출금</button><button type="button" class="ghostbtn" data-wspend="${esc(p)}">카드 결제 적기</button><button type="button" class="go" data-recon="${esc(p)}">📄 앱 내역과 대조</button><button type="button" class="ghostbtn" data-wcardedit="${esc(p)}">카드 이름 수정·삭제</button>`
     :`<button type="button" class="ghostbtn" data-wnew="cash:${p.slice(5)}">이 ${CNAME[p.slice(5)]}로 환전</button><button type="button" class="ghostbtn" data-wspend="cash:${p.slice(5)}">${CNAME[p.slice(5)]} 현금 지출 적기</button>`;
 }
 /* one form: 보낸 곳·통화 → 받은 곳·통화 ; 보낸 곳 '없음' = money you already had */
@@ -1741,6 +1748,83 @@ $('wForm').addEventListener('submit',async e=>{
   closeWForm();renderExpenses();
   const ok=await push({action,expense:x});$('wNote').textContent=ok?note2:'저장하지 못했어요. 인터넷 연결을 확인해 주세요';
 });
+/* ===== card statement check: compare a card app's history with what the site recorded ===== */
+/* Travel Wallet history sent in chat on 12/1 (VND, newest first in the app) */
+const TW_STATEMENT={label:'트래블월렛 앱 내역 (12/1 받은 사진)',cur:'VND',balance:12248600,rows:[
+ ['2026-11-14','베트남 VND 충전',20000000,'charge'],
+ ['2026-11-28','VP RESORT AND SPA PQ',400000],['2026-11-28','VP RESORT AND SPA PQ',250000],
+ ['2026-11-28','Grab',24960],['2026-11-28','Grab',24960],['2026-11-28','Grab',24960],
+ ['2026-11-29','Grab',27040],['2026-11-29','TROPICANA',85000],['2026-11-29','DAI LO BD PQ KIEN GIANG',890000],
+ ['2026-11-29','VINPEARL VONVINPEARL VINW',200000],['2026-11-29','VINWONDERS PQ KIEN GIANG',230000],['2026-11-29','FB 05 BD PQ KIEN GIANG',170000],
+ ['2026-11-29','Grab',41600],['2026-11-29','MPOS*MAI HUONG Q T B',1295000],['2026-11-29','Grab',28080],
+ ['2026-11-30','Grab',63440],['2026-11-30','VP SAFARI NH GIAFFE',990000],['2026-11-30','Grab',68640],
+ ['2026-11-30','PQ CT TNHH NGOC VIET PMS',780000],['2026-11-30','Grab',3120],['2026-11-30','KINGKONG PQ',2042000],
+ ['2026-12-01','CN PQ CTCP DTTM KT A T VN',52100],['2026-12-01','CN PQ CTCP DTTM KT A T VN',60500]
+].map(r=>({date:r[0],merchant:r[1],amount:r[2],type:r[3]||'pay'}))};
+/* merchant text → Korean name and category for a new expense */
+function merchantGuess(m){const u=m.toUpperCase();
+  const t=[[/GRAB/,'그랩','교통'],[/KINGKONG/,'킹콩마트','쇼핑'],[/SAFARI.*GIAFFE|GIRAFFE/,'사파리 기린 레스토랑','식비'],[/MAI HUONG/,'마이흐엉','식비'],
+    [/RESORT AND SPA/,'빈펄 리조트','기타'],[/VINWONDERS/,'빈원더스','기타'],[/VINPEARL/,'빈펄','기타'],[/TROPICANA/,'트로피카나','식비'],
+    [/\bFB\b/,'빈원더스 식음료','식비'],[/DAI LO/,'빈원더스 상점','쇼핑'],[/CTCP DTTM|A T VN/,'푸꾸옥 공항 상점','쇼핑'],[/NGOC VIET/,'응옥비엣','기타']];
+  for(const [re,name,cat] of t)if(re.test(u))return {name,cat};return {name:m,cat:'기타'};}
+const dayDiff=(a,b)=>Math.abs((new Date(a)-new Date(b))/864e5);
+function reconcile(card,st){
+  const used=new Set(),rows=[];
+  const mine=store.expenses.filter(x=>!isW(x)&&acctOf(x)===card.id&&x.cur===st.cur);
+  const others=store.expenses.filter(x=>!isW(x)&&acctOf(x)!==card.id&&x.cur===st.cur);
+  const tops=wEntries().filter(e=>e.to.a===card.id&&e.to.c===st.cur);
+  st.rows.forEach(r=>{
+    if(r.type==='charge'){const t=tops.find(e=>!used.has(e.id)&&Math.abs(e.to.v-r.amount)<1);if(t){used.add(t.id);rows.push({r,state:'ok'});}else rows.push({r,state:'charge'});return;}
+    const pick=list=>{let best=null;list.forEach(x=>{if(used.has(x.id)||Math.abs(Number(x.amount)-r.amount)>=1)return;const d=dayDiff(x.date,r.date);if(d<=1&&(!best||d<best.d))best={x,d};});return best&&best.x;};
+    const m=pick(mine);if(m){used.add(m.id);rows.push({r,state:'ok',x:m});return;}
+    const o=pick(others);if(o){used.add(o.id);rows.push({r,state:'retag',x:o});return;}
+    rows.push({r,state:'missing'});
+  });
+  const extra=mine.filter(x=>!used.has(x.id));
+  const siteBal=((wState().bal[card.id])||{})[st.cur]||0;
+  return {rows,extra,siteBal};
+}
+let reconOpen=null;   // card id while the check is shown
+function renderRecon(){
+  const box=$('wRecon');if(!box)return;const cid=reconOpen,card=wCards().find(c=>c.id===cid);
+  if(!card){box.hidden=true;box.innerHTML='';return;}
+  const st=card.name.includes('트래블')?TW_STATEMENT:null;box.hidden=false;
+  if(!st){box.innerHTML=`<p class="empty">이 카드의 앱 내역이 아직 없어요. 앱 내역 화면 사진을 보내 주시면 대조할 수 있게 넣어 드릴게요.</p>`;return;}
+  const R=reconcile(card,st),c=st.cur,cnt=k=>R.rows.filter(o=>o.state===k).length;
+  const diff=st.balance-R.siteBal;
+  const row=o=>{const g=merchantGuess(o.r.merchant),sign=o.r.type==='charge'?'+':'−';
+    const act=o.state==='missing'?`<button type="button" class="ghostbtn sm" data-radd="${R.rows.indexOf(o)}">지출로 추가</button>`
+      :o.state==='retag'?`<button type="button" class="ghostbtn sm" data-rtag="${esc(o.x.id)}">이 카드 결제로 바꾸기</button>`
+      :o.state==='charge'?`<button type="button" class="ghostbtn sm" data-rchg="${R.rows.indexOf(o)}">충전 기록 추가</button>`:'';
+    const note=o.state==='ok'?(o.x?`사이트: ${esc(o.x.item)}`:'충전 기록 있음'):o.state==='retag'?`사이트에는 "${esc(o.x.item)}" · ${esc(acctLabel(acctOf(o.x)))}로 적혀 있어요`:o.state==='charge'?'사이트에 충전 기록이 없어요':`사이트에 없어요 · ${g.name}(${g.cat})로 추가돼요`;
+    return `<li class="rc ${o.state}"><div class="wl1"><span class="wd">${o.r.date.slice(5).replace('-','/')}</span><span class="wt">${esc(o.r.merchant)}</span><b>${sign}${money(c,o.r.amount)}</b></div>
+      <div class="wl2"><span>${o.state==='ok'?'✓ ':'⚠ '}${note}</span>${act}</div></li>`;};
+  box.innerHTML=`<p class="wph"><b>📄 ${esc(st.label)}</b></p>
+    <div class="rsum"><span>앱 잔액 <b>${money(c,st.balance)}</b></span><span>사이트 잔액 <b>${money(c,R.siteBal)}</b></span><span class="${Math.abs(diff)<1?'okc':'bad'}">차이 <b>${diff>0?'+':''}${money(c,diff)}</b></span></div>
+    <p class="formmsg">✓ 맞음 ${cnt('ok')} · 사이트에 없음 ${cnt('missing')} · 결제 수단 다름 ${cnt('retag')}${cnt('charge')?` · 충전 기록 없음 ${cnt('charge')}`:''}${R.extra.length?` · 앱에 없는 사이트 기록 ${R.extra.length}`:''}</p>
+    <div class="wbtns">${cnt('missing')?`<button type="button" class="go" data-raddall>없는 결제 ${cnt('missing')}건 모두 추가</button>`:''}${cnt('retag')?`<button type="button" class="ghostbtn" data-rtagall>결제 수단 ${cnt('retag')}건 모두 바꾸기</button>`:''}<button type="button" class="ghostbtn" data-rclose>닫기</button></div>
+    <ul class="wlist">${R.rows.filter(o=>o.state!=='ok').map(row).join('')}</ul>
+    ${R.extra.length?`<p class="wph">앱에 없는데 사이트에서 이 카드로 적은 기록</p><ul class="wlist">${R.extra.map(x=>`<li class="rc extra"><div class="wl1"><span class="wd">${esc(x.date.slice(5).replace('-','/'))}</span><span class="wt">${esc(x.item)}</span><b>−${money(c,Number(x.amount))}</b></div><div class="wl2"><span>⚠ 다른 카드나 현금으로 낸 건 아닌지 확인해 주세요</span><button type="button" class="ghostbtn sm" data-xedit="${esc(x.id)}">지출 수정</button></div></li>`).join('')}</ul>`:''}
+    <details><summary>맞는 내역 ${cnt('ok')}건 보기</summary><ul class="wlist">${R.rows.filter(o=>o.state==='ok').map(row).join('')}</ul></details>`;
+  box._data={R,st,card};
+}
+function reconAdd(o,card){const g=merchantGuess(o.r.merchant);
+  const x={id:uid('e'),createdAt:now(),date:o.r.date,item:g.name,cat:g.cat,amount:o.r.amount,cur:'VND',payer:me(),memo:`[카드:${card.id}] 앱 내역: ${o.r.merchant}`,photos:[]};
+  store.expenses.push(x);return push({action:'addExpense',expense:x});}
+function reconTag(x,card){x.memo=`[카드:${card.id}] `+memoText(x);return push({action:'updateExpense',expense:x});}
+$('walletCard').addEventListener('click',async e=>{
+  const t=e.target,box=$('wRecon');
+  const op=t.closest('[data-recon]');if(op){reconOpen=op.dataset.recon;renderRecon();box.scrollIntoView({behavior:'smooth',block:'start'});return;}
+  if(!box||!box._data)return;const {R,card}=box._data;
+  if(t.closest('[data-rclose]')){reconOpen=null;renderRecon();return;}
+  let b;
+  if((b=t.closest('[data-radd]'))){const o=R.rows[+b.dataset.radd];renderLater(reconAdd(o,card),`${merchantGuess(o.r.merchant).name} ${money('VND',o.r.amount)}을 추가했어요`);return;}
+  if((b=t.closest('[data-rtag]'))){const x=store.expenses.find(v=>v.id===b.dataset.rtag);if(x)renderLater(reconTag(x,card),`"${x.item}"을 ${card.name} 결제로 바꿨어요`);return;}
+  if((b=t.closest('[data-rchg]'))){const o=R.rows[+b.dataset.rchg];openWForm({fA:'bank',fC:'KRW',tA:card.id,tC:'VND'});$('wTa').value=CURFMT.VND(o.r.amount);$('wDate').value=o.r.date;$('wMsg').textContent='충전할 때 낸 원화 금액을 넣어 주세요';syncRate();return;}
+  if(t.closest('[data-raddall]')){const ms=R.rows.filter(o=>o.state==='missing');renderLater(Promise.all(ms.map(o=>reconAdd(o,card))),`없는 결제 ${ms.length}건을 추가했어요`);return;}
+  if(t.closest('[data-rtagall]')){const rs=R.rows.filter(o=>o.state==='retag');renderLater(Promise.all(rs.map(o=>reconTag(o.x,card))),`${rs.length}건을 ${card.name} 결제로 바꿨어요`);return;}
+});
+function renderLater(p,msg){renderExpenses();$('wNote').textContent=msg;Promise.resolve(p).then(ok=>{if(ok===false||(Array.isArray(ok)&&ok.includes(false)))$('wNote').textContent='일부를 저장하지 못했어요. 인터넷 연결을 확인해 주세요';});}
 /* expense form: pick which card paid */
 function syncPayCard(){const cs=wCards(),box=$('exPayCardBox');if(!box)return;const show=$('exPay').value==='카드';box.hidden=!show;
   if(show){const cur=$('exPayCard').value;$('exPayCard').innerHTML=cs.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')+'<option value="other">다른 카드 (한국 카드 등 · 잔고에서 안 빠져요)</option>';if(cur!==undefined&&[...$('exPayCard').options].some(o=>o.value===cur))$('exPayCard').value=cur;}}
