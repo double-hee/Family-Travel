@@ -1561,7 +1561,8 @@ function acctOf(x){const p=payOf(x);if(p==='현금')return 'cash';if(p==='앱·�
   const cs=wCards(),id=cardIdOf(x);if(id==='other')return 'card-other';if(id&&cs.some(c=>c.id===id))return id;
   const m=(memoText(x)||x.memo||'').toLowerCase(),hit=cs.find(c=>c.name&&m.includes(c.name.toLowerCase().slice(0,3)));return hit?hit.id:'card-other';}
 function acctLabel(a){return a==='cash'?'현금':a==='card-other'?'다른 카드':a==='app'?'앱·기타':a==='none'?'미분류':'💳 '+acctName(a);}
-function spendAcct(x){const a=acctOf(x);return a==='cash'||wCards().some(c=>c.id===a)?a:null;}
+/* won spending is spending only — it never comes out of the cash/card balances */
+function spendAcct(x){if(x.cur==='KRW')return null;const a=acctOf(x);return a==='cash'||wCards().some(c=>c.id===a)?a:null;}
 function wSpends(){return store.expenses.filter(x=>!isW(x)).map(x=>({x,a:spendAcct(x)})).filter(o=>o.a);}
 function wRates(es){const r={KRW:1},paid={},got={};
   es.forEach(e=>{if(e.from&&r[e.from.c]&&e.to.v>0&&e.to.c!==e.from.c&&e.to.c!=='KRW'){paid[e.to.c]=(paid[e.to.c]||0)+e.from.v*r[e.from.c];got[e.to.c]=(got[e.to.c]||0)+e.to.v;r[e.to.c]=paid[e.to.c]/got[e.to.c];}});
@@ -1598,19 +1599,18 @@ function pocketRows(st,p){
 }
 function renderWallet(){
   const st=wState(),r=c=>st.rate[c]||RATE[c],cards=wCards();
-  const cashCurs=['USD','VND','KRW'].filter(c=>c!=='KRW'||(st.bal.cash&&st.bal.cash.KRW));
+  const cashCurs=['USD','VND'];
   const tile=(p,label,lines,neg)=>`<button type="button" class="wtile${wSel===p?' on':''}${neg?' neg':''}" data-wc="${esc(p)}" aria-expanded="${wSel===p}" aria-controls="wPanel"><span>${label}</span>${lines}</button>`;
   const amt=(c,v)=>`<b>${v<0?'−':''}${c==='USD'?'$'+CURFMT.USD(Math.abs(v)):CURFMT[c](Math.abs(v))}<i>${c==='USD'?'':CNAME[c]}</i></b>`;
   let h=cashCurs.map(c=>{const v=(st.bal.cash||{})[c]||0;return tile('cash:'+c,`현금 ${CNAME[c]}`,amt(c,v)+`<small>${v<0?'기록보다 더 썼어요 · ':''}${c==='KRW'?'':`≈ ${won(Math.abs(v)*r(c))}원`}</small>`,v<0);}).join('');
   h+=cards.map(cd=>{const b=st.bal[cd.id]||{},cs=Object.keys(b).filter(c=>Math.round(b[c]*100));const neg=cs.some(c=>b[c]<0);
-    return tile(cd.id,`💳 ${esc(cd.name)}`,(cs.length?cs.map(c=>amt(c,b[c])).join(''):'<b>0</b>')+`<small>${neg?'기록보다 더 썼어요':'카드 잔액'}${cs.length===1&&cs[0]!=='KRW'?` · ≈ ${won(Math.abs(b[cs[0]])*r(cs[0]))}원`:''}</small>`,neg);}).join('');
+    const ks=cs.filter(c=>c!=='KRW');return tile(cd.id,`💳 ${esc(cd.name)}`,(ks.length?ks.map(c=>amt(c,b[c])).join(''):'<b>0</b>')+`<small>${neg?'기록보다 더 썼어요':'카드 잔액'}${ks.length===1?` · ≈ ${won(Math.abs(b[ks[0]])*r(ks[0]))}원`:''}</small>`,neg);}).join('');
   const spent=-(((st.bal.bank||{}).KRW)||0);
-  h+=tile('bank','한국 돈 사용',amt('KRW',spent)+'<small>환전·카드 충전 합계</small>',false);
   $('wBal').innerHTML=h;
   if(typeof renderRecon==='function'&&reconOpen)renderRecon();
   // ledger for the open pocket
   const wf=$('wForm'),held=$('wLedger').contains(wf);if(held)$('wActs').after(wf);
-  if(wSel&&!(wSel==='bank'||wSel.startsWith('cash:')||cards.some(c=>c.id===wSel)))wSel=null;
+  if(wSel&&!(wSel==='cash:USD'||wSel==='cash:VND'||cards.some(c=>c.id===wSel)))wSel=null;
   const pnl=$('wPanel');pnl.hidden=!wSel;
   if(!wSel)return;
   const p=wSel,rows=pocketRows(st,p),isCard=!(p==='bank'||p.startsWith('cash:'));
@@ -1618,8 +1618,10 @@ function renderWallet(){
   if(p==='bank'){const avg=['USD','VND'].map(k=>{const xs=st.es.filter(e=>e.from&&e.from.a==='bank'&&e.to.c===k);if(!xs.length)return '';
       const fa=xs.reduce((t,e)=>t+e.from.v,0),ta=xs.reduce((t,e)=>t+e.to.v,0);return `${CNAME[k]} 평균 ${rateLine('KRW',fa,k,ta)} (${money(k,ta)} · ${won(fa)}원)`;}).filter(Boolean);
     head=`<p class="wph"><b>한국 돈 사용</b> (환전·카드 충전) · ${won(spent)}원</p>${avg.length?`<p class="wavg">${avg.join('<br>')}</p>`:''}`;}
-  else if(isCard){const b=st.bal[p]||{};head=`<p class="wph"><b>💳 ${esc(acctName(p))}</b> · 잔액 ${Object.keys(b).length?Object.keys(b).map(c=>money(c,b[c])).join(' · '):'0'}</p>`;}
-  else{const c=p.slice(5);head=`<p class="wph"><b>현금 ${CNAME[c]}</b> · 남은 돈 ${money(c,((st.bal.cash||{})[c])||0)}</p>`;}
+  const bought=(acct,k)=>{const xs=st.es.filter(e=>e.from&&e.from.a==='bank'&&e.to.a===acct&&e.to.c===k);if(!xs.length)return '';
+    const fa=xs.reduce((t,e)=>t+e.from.v,0),ta=xs.reduce((t,e)=>t+e.to.v,0);return `<p class="wavg">원화로 산 값: ${money(k,ta)} = ${won(fa)}원 · 평균 ${rateLine('KRW',fa,k,ta)}</p>`;};
+  if(isCard){const b=st.bal[p]||{};const ks=Object.keys(b).filter(c=>c!=='KRW');head=`<p class="wph"><b>💳 ${esc(acctName(p))}</b> · 잔액 ${ks.length?ks.map(c=>money(c,b[c])).join(' · '):'0'}</p>`+['VND','USD'].map(k=>bought(p,k)).join('');}
+  else{const c=p.slice(5);head=`<p class="wph"><b>현금 ${CNAME[c]}</b> · 남은 돈 ${money(c,((st.bal.cash||{})[c])||0)}</p>`+bought('cash',c);}
   $('wLedger').innerHTML=head+(rows.length?`<ul class="wlist">${rows.slice().reverse().map(o=>`<li${o.e?` data-wid="${esc(o.e.id)}"`:''}>
       <div class="wl1"><span class="wd">${esc(o.date.slice(5).replace('-','/'))}</span><span class="wt">${esc(o.t)}</span><b class="${o.d<0?'out':'in'}">${o.d<0?'−':'+'}${money(o.c,Math.abs(o.d))}</b></div>
       <div class="wl2"><span>${esc(o.sub)}${o.e&&o.e.note?' · '+esc(o.e.note):''}</span>${p==='bank'?'':`<span class="wrun">잔액 ${money(o.c,o.run)}</span>`}
@@ -1636,7 +1638,7 @@ function acctChips(side){const cs=wCards();const opts=side==='from'?['bank','cas
   const cur=side==='from'?wf.fA:wf.tA;
   return `<div class="wseg" role="radiogroup" aria-label="${side==='from'?'보낸 곳':'받은 곳'}">${opts.map(a=>`<button type="button" role="radio" aria-checked="${a===cur}" data-${side}a="${esc(a)}">${a==='NONE'?'없음 (가진 돈)':a==='bank'?'한국 계좌':a==='cash'?'현금':'💳 '+esc(acctName(a))}</button>`).join('')}</div>`;}
 function curChips(side){const a=side==='from'?wf.fA:wf.tA,cur=side==='from'?wf.fC:wf.tC;if(a==='bank'||a==='NONE')return '';
-  return `<div class="wseg sm" role="radiogroup" aria-label="통화">${['VND','USD','KRW'].map(c=>`<button type="button" role="radio" aria-checked="${c===cur}" data-${side}c="${c}">${CNAME[c]}</button>`).join('')}</div>`;}
+  return `<div class="wseg sm" role="radiogroup" aria-label="통화">${['VND','USD'].map(c=>`<button type="button" role="radio" aria-checked="${c===cur}" data-${side}c="${c}">${CNAME[c]}</button>`).join('')}</div>`;}
 function drawWForm(){
   const f=$('wForm'),keep={fa:$('wFa')?$('wFa').value:'',ta:$('wTa')?$('wTa').value:'',d:$('wDate')?$('wDate').value:'',m:$('wMemo')?$('wMemo').value:''};
   $('wFromBox').innerHTML=acctChips('from')+curChips('from');$('wToBox').innerHTML=acctChips('to')+curChips('to');
