@@ -254,6 +254,11 @@ button.bar.dim{opacity:.45}
 .rsum{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin:8px 0 4px;align-items:center}
 .rup{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
 .rup span{font-size:12px;color:var(--muted)}
+.rup.busy #rPhotoMsg{color:var(--sea);font-weight:700}
+.rthumbs{display:flex;gap:4px;flex-basis:100%}.rthumbs img{width:36px;height:48px;object-fit:cover;border-radius:4px;border:1px solid var(--line)}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;margin-right:6px;vertical-align:-2px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
 .go.sm{padding:5px 12px;font-size:13px}
 .rc .wl2 em{font-style:normal;font-weight:700}
 .rc.fixdate .wl2>span:first-child,.rc.fixamt .wl2>span:first-child{color:#b26a00}
@@ -1808,7 +1813,7 @@ function renderRecon(){
   const box=$('wRecon');if(!box)return;const cid=reconOpen,card=wCards().find(c=>c.id===cid);
   if(!card){box.hidden=true;box.innerHTML='';return;}
   const st=stmtGet(cid);box.hidden=false;
-  const up=`<div class="rup"><button type="button" class="ghostbtn sm" data-rphoto>📷 ${st?'사진 더 올리기':'앱 내역 사진 올리기'}</button><span id="rPhotoMsg">${st?`${st.rows.length}건 읽음`:'카드 앱 이용내역 캡처 (여러 장·긴 캡처 가능)'}</span><input type="file" id="rPhoto" accept="image/*" multiple hidden></div>`;
+  const up=`<div class="rup${rBusy?' busy':''}"><button type="button" class="ghostbtn sm" data-rphoto${rBusy?' disabled':''}>${rBusy?'<span class="spin" aria-hidden="true"></span>읽는 중':'📷 '+(st?'사진 더 올리기':'앱 내역 사진 올리기')}</button><span id="rPhotoMsg" role="status">${rBusy?esc(rBusy.text):st?`${st.rows.length}건 읽음`:'카드 앱 이용내역 캡처 (여러 장·긴 캡처 가능)'}</span>${rBusy?`<span class="rthumbs">${rBusy.thumbs.map(u=>`<img src="${u}" alt="">`).join('')}</span>`:''}<input type="file" id="rPhoto" accept="image/*" multiple hidden></div>`;
   if(!st){box.innerHTML=`<p class="wph"><b>📄 ${esc(card.name)} 앱 내역과 대조</b></p>${up}<div class="wbtns"><button type="button" class="ghostbtn sm" data-rclose>닫기</button></div>`;box._data={card};return;}
   const R=reconcile(card,st),c=st.cur,ign=rIgnored(cid);
   const items=[...R.rows.filter(o=>o.state!=='ok'),...R.extra.map(x=>({state:'extra',x,r:{date:x.date,merchant:x.item,amount:Number(x.amount)}}))];
@@ -1871,20 +1876,29 @@ function slicePhoto(file){return new Promise((res,rej)=>{
       c.getContext('2d').drawImage(img,0,y,W,h,0,0,c.width,c.height);out.push(c.toDataURL('image/jpeg',0.82));if(y+h>=H)break;}
     URL.revokeObjectURL(url);res(out);};
   img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('사진을 열 수 없어요'));};img.src=url;});}
-/* screenshots → rows (Gemini via Apps Script), merged with what was read before */
+/* screenshots → rows (Gemini via Apps Script). The screen reacts right away, pieces are read 3 at a time,
+   and results are merged and shown as each piece comes back. */
+let rBusy=null;   // {text, thumbs} while photos are being read
 $('walletCard').addEventListener('change',async e=>{
   if(e.target.id!=='rPhoto')return;const files=[...(e.target.files||[])].slice(0,8);e.target.value='';if(!files.length)return;
-  const card=$('wRecon')._data.card,msg=t=>{const m=$('rPhotoMsg');if(m)m.textContent=t;};let rows=[],fail=0;const t0=Date.now();
-  const btn=$('wRecon').querySelector('[data-rphoto]');if(btn)btn.disabled=true;
-  let pieces=[];for(const f of files){try{pieces=pieces.concat(await slicePhoto(f));}catch(err){fail++;}}
-  for(let k=0;k<pieces.length;k++){msg(`내역 읽는 중… ${k+1}/${pieces.length} · ${Math.round((Date.now()-t0)/1000)}초`);
+  const card=$('wRecon')._data.card,t0=Date.now(),secs=()=>Math.round((Date.now()-t0)/1000);let fail=0,done=0,got=0,err='';
+  rBusy={text:`사진 ${files.length}장 준비 중…`,thumbs:files.map(f=>URL.createObjectURL(f))};renderRecon();
+  await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));   // let the new screen paint first
+  let pieces=[];for(const f of files){try{pieces=pieces.concat(await slicePhoto(f));}catch(x){fail++;}}
+  const tick=setInterval(()=>{if(rBusy){rBusy.text=`내역 읽는 중 ${done}/${pieces.length} · ${secs()}초${got?` · 지금까지 ${got}건`:''}`;const m=$('rPhotoMsg');if(m)m.textContent=rBusy.text;}},1000);
+  rBusy.text=`내역 읽는 중 0/${pieces.length}`;renderRecon();
+  let next=0;
+  const worker=async()=>{while(next<pieces.length&&!/배포/.test(err)){const k=next++;
     try{const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'readStatement',image:pieces[k].split(',')[1],mime:'image/jpeg'})});
       const d=await r.json();if(!d.ok)throw new Error(/알 수 없는/.test(d.error||'')?'Code.gs를 새 버전으로 배포해 주세요':d.error);
-      rows=rows.concat((d.fields.rows||[]).map((x,i)=>Object.assign(x,{i:k*1000+i})));}
-    catch(err){fail++;msg('읽지 못했어요 · '+(err.message||''));if(/배포/.test(err.message||''))break;}}
-  if(rows.length){stmtSet(card.id,stmtMerge(stmtGet(card.id),rows));renderRecon();
-    msg(`${stmtGet(card.id).rows.length}건을 읽었어요${fail?` · 일부(${fail})는 못 읽었어요`:''} · 잔액·날짜가 맞는지 한 번 확인해 주세요`);}
-  else{const b=$('wRecon').querySelector('[data-rphoto]');if(b)b.disabled=false;}
+      const rows=(d.fields.rows||[]).map((x,i)=>Object.assign(x,{i:k*1000+i}));got+=rows.length;
+      if(rows.length){stmtSet(card.id,stmtMerge(stmtGet(card.id),rows));}}
+    catch(x){fail++;err=x.message||'';}
+    done++;rBusy.text=`내역 읽는 중 ${done}/${pieces.length} · ${secs()}초${got?` · 지금까지 ${got}건`:''}`;renderRecon();}};
+  await Promise.all([worker(),worker(),worker()]);
+  clearInterval(tick);rBusy.thumbs.forEach(u=>URL.revokeObjectURL(u));rBusy=null;renderRecon();
+  const st=stmtGet(card.id),m=$('rPhotoMsg');
+  if(m)m.textContent=st?`${st.rows.length}건 읽음 (${secs()}초)${fail?` · ${err||'일부를 못 읽었어요'}`:''} · 잔액·날짜가 맞는지 확인해 주세요`:`읽지 못했어요${err?' · '+err:''}`;
 });
 $('walletCard').addEventListener('change',e=>{if(!e.target.matches('[data-rbal]'))return;const card=$('wRecon')._data.card,st=stmtGet(card.id);if(!st)return;
   const v=Number(String(e.target.value).replace(/[^\d.]/g,''));if(v>=0){st.balance=v;st.manual=true;stmtSet(card.id,st);renderRecon();}});
