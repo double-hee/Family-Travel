@@ -1786,8 +1786,10 @@ const dayDiff=(a,b)=>Math.abs((new Date(a)-new Date(b))/864e5);
    Then suggest: retag (paid by another method on the site), fix date, fix amount, add, or look at site-only records. */
 function reconcile(card,st){
   const used=new Set(),rows=[],c=st.cur;
-  const mine=store.expenses.filter(x=>!isW(x)&&acctOf(x)===card.id&&x.cur===c);
-  const others=store.expenses.filter(x=>!isW(x)&&acctOf(x)!==card.id&&x.cur===c);
+  /* only the dates that appear in the uploaded photos are checked */
+  const days=new Set(st.rows.map(r=>r.date));
+  const mine=store.expenses.filter(x=>!isW(x)&&acctOf(x)===card.id&&x.cur===c&&days.has(x.date));
+  const others=store.expenses.filter(x=>!isW(x)&&acctOf(x)!==card.id&&x.cur===c&&days.has(x.date));
   const tops=wEntries().filter(e=>e.to.a===card.id&&e.to.c===c);
   const pays=st.rows.filter(r=>r.type!=='charge'),left=[];
   st.rows.filter(r=>r.type==='charge').forEach(r=>{const t=tops.find(e=>!used.has(e.id)&&Math.abs(e.to.v-r.amount)<1);if(t){used.add(t.id);rows.push({r,state:'ok'});}else rows.push({r,state:'charge'});});
@@ -1831,7 +1833,7 @@ function renderRecon(){
     const ig=ign.has(o.k);
     return `<li class="rc ${o.state}${ig?' ign':''}"><div class="wl1"><span class="wd">${o.r.date.slice(5).replace('-','/')}</span><span class="wt">${esc(o.r.merchant)}</span><b>${sign}${money(c,o.r.amount)}</b></div>
       <div class="wl2"><span><em>${label[o.state]}</em> · ${note}</span>${ig?`<button type="button" class="ghostbtn sm" data-rign="${esc(o.k)}" data-on="0">되돌리기</button>`:btns+`<button type="button" class="ghostbtn sm" data-rign="${esc(o.k)}" data-on="1" title="문제없으면 목록에서 빼요">문제없음</button>`}</div></li>`;};
-  box.innerHTML=`<p class="wph"><b>📄 ${esc(card.name)} 앱 내역과 대조</b> · 날짜와 금액이 같으면 같은 결제로 봐요</p>${up}
+  box.innerHTML=`<p class="wph"><b>📄 ${esc(card.name)} 앱 내역과 대조</b> · 날짜와 금액이 같으면 같은 결제로 봐요</p><p class="formmsg">검토 날짜: ${[...new Set(st.rows.map(r=>r.date))].sort().map(d=>d.slice(5).replace('-','/')).join(', ')} (사진에 있는 날짜만)</p>${up}
     <div class="rsum"><label class="rbal">앱 잔액 <input class="inp" data-rbal inputmode="numeric" value="${CURFMT[c](st.balance)}" aria-label="앱에 보이는 잔액"></label><span>사이트 잔액 <b>${money(c,R.siteBal)}</b></span><span class="${Math.abs(diff)<1?'okc':'bad'}">차이 <b>${diff>0?'+':''}${money(c,diff)}</b></span></div>
     <p class="formmsg">✓ 맞음 ${R.rows.filter(o=>o.state==='ok').length}건 · 확인할 것 ${todo.length}건${skipped.length?` · 문제없음 처리 ${skipped.length}건`:''}</p>
     <div class="wbtns">${applicable.length?`<button type="button" class="go sm" data-rall>추천 ${applicable.length}건 모두 적용</button>`:''}<button type="button" class="ghostbtn sm" data-rclose>닫기</button><button type="button" class="ghostbtn sm" data-rclear>읽은 내역 지우기</button></div>
