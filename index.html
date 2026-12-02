@@ -252,6 +252,13 @@ button.bar.dim{opacity:.45}
 .pchip2 b{display:block;font-size:14px}.pchip2 small{display:block;font-size:12px;color:var(--muted);font-family:var(--mono)}
 .pchip2.on{border:2px solid var(--sea);padding:7px 11px;background:color-mix(in srgb,var(--sea) 8%,var(--paper))}
 .rsum{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin:8px 0 4px;align-items:center}
+.rup{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
+.rup span{font-size:12px;color:var(--muted)}
+.go.sm{padding:5px 12px;font-size:13px}
+.rc .wl2 em{font-style:normal;font-weight:700}
+.rc.fixdate .wl2>span:first-child,.rc.fixamt .wl2>span:first-child{color:#b26a00}
+.rc.ign{opacity:.6}
+.rc .del{color:var(--d4)}
 .rbal{display:flex;align-items:center;gap:6px}.rbal .inp{width:9em;font-family:var(--mono);font-size:13px;padding:4px 8px}
 .rsum b{font-family:var(--mono)}.rsum .bad b{color:var(--d4)}.rsum .okc b{color:var(--d1)}
 .rc.missing .wl2>span:first-child,.rc.charge .wl2>span:first-child{color:var(--d4)}
@@ -1770,67 +1777,90 @@ function merchantGuess(m){const u=m.toUpperCase();
     [/\bFB\b/,'빈원더스 식음료','식비'],[/DAI LO/,'빈원더스 상점','쇼핑'],[/CTCP DTTM|A T VN/,'푸꾸옥 공항 상점','쇼핑'],[/NGOC VIET/,'응옥비엣','기타']];
   for(const [re,name,cat] of t)if(re.test(u))return {name,cat};return {name:m,cat:'기타'};}
 const dayDiff=(a,b)=>Math.abs((new Date(a)-new Date(b))/864e5);
+/* compare app rows with the site. Same date + same amount = same payment.
+   Then suggest: retag (paid by another method on the site), fix date, fix amount, add, or look at site-only records. */
 function reconcile(card,st){
-  const used=new Set(),rows=[];
-  const mine=store.expenses.filter(x=>!isW(x)&&acctOf(x)===card.id&&x.cur===st.cur);
-  const others=store.expenses.filter(x=>!isW(x)&&acctOf(x)!==card.id&&x.cur===st.cur);
-  const tops=wEntries().filter(e=>e.to.a===card.id&&e.to.c===st.cur);
-  st.rows.forEach(r=>{
-    if(r.type==='charge'){const t=tops.find(e=>!used.has(e.id)&&Math.abs(e.to.v-r.amount)<1);if(t){used.add(t.id);rows.push({r,state:'ok'});}else rows.push({r,state:'charge'});return;}
-    const pick=list=>{let best=null;list.forEach(x=>{if(used.has(x.id)||Math.abs(Number(x.amount)-r.amount)>=1)return;const d=dayDiff(x.date,r.date);if(d<=1&&(!best||d<best.d))best={x,d};});return best&&best.x;};
-    const m=pick(mine);if(m){used.add(m.id);rows.push({r,state:'ok',x:m});return;}
-    const o=pick(others);if(o){used.add(o.id);rows.push({r,state:'retag',x:o});return;}
-    rows.push({r,state:'missing'});
-  });
+  const used=new Set(),rows=[],c=st.cur;
+  const mine=store.expenses.filter(x=>!isW(x)&&acctOf(x)===card.id&&x.cur===c);
+  const others=store.expenses.filter(x=>!isW(x)&&acctOf(x)!==card.id&&x.cur===c);
+  const tops=wEntries().filter(e=>e.to.a===card.id&&e.to.c===c);
+  const pays=st.rows.filter(r=>r.type!=='charge'),left=[];
+  st.rows.filter(r=>r.type==='charge').forEach(r=>{const t=tops.find(e=>!used.has(e.id)&&Math.abs(e.to.v-r.amount)<1);if(t){used.add(t.id);rows.push({r,state:'ok'});}else rows.push({r,state:'charge'});});
+  const same=(x,r)=>x.date===r.date&&Math.abs(Number(x.amount)-r.amount)<1;
+  pays.forEach(r=>{const m=mine.find(x=>!used.has(x.id)&&same(x,r));if(m){used.add(m.id);rows.push({r,state:'ok',x:m});}else left.push(r);});
+  const left2=[];
+  left.forEach(r=>{const o=others.find(x=>!used.has(x.id)&&same(x,r));if(o){used.add(o.id);rows.push({r,state:'retag',x:o});}else left2.push(r);});
+  const left3=[];
+  left2.forEach(r=>{const m=mine.filter(x=>!used.has(x.id)&&Math.abs(Number(x.amount)-r.amount)<1&&dayDiff(x.date,r.date)<=2).sort((a,b)=>dayDiff(a.date,r.date)-dayDiff(b.date,r.date))[0];
+    if(m){used.add(m.id);rows.push({r,state:'fixdate',x:m});}else left3.push(r);});
+  left3.forEach(r=>{const m=mine.filter(x=>!used.has(x.id)&&x.date===r.date&&Math.abs(Number(x.amount)-r.amount)<=r.amount*0.3).sort((a,b)=>Math.abs(a.amount-r.amount)-Math.abs(b.amount-r.amount))[0];
+    if(m){used.add(m.id);rows.push({r,state:'fixamt',x:m});}else rows.push({r,state:'missing'});});
+  rows.sort((a,b)=>b.r.date.localeCompare(a.r.date));
   const extra=mine.filter(x=>!used.has(x.id));
-  const siteBal=((wState().bal[card.id])||{})[st.cur]||0;
+  const siteBal=((wState().bal[card.id])||{})[c]||0;
   return {rows,extra,siteBal};
 }
+const rKey=o=>o.x&&o.state==='extra'?'x|'+o.x.id:`s|${o.r.date}|${o.r.merchant}|${o.r.amount}`;
+function rIgnored(cid){try{return new Set(JSON.parse(localStorage.getItem('pq-rign-'+cid)||'[]'));}catch(e){return new Set();}}
+function rIgnore(cid,k,on){const s=rIgnored(cid);on?s.add(k):s.delete(k);try{localStorage.setItem('pq-rign-'+cid,JSON.stringify([...s]));}catch(e){}}
 let reconOpen=null;   // card id while the check is shown
 function renderRecon(){
   const box=$('wRecon');if(!box)return;const cid=reconOpen,card=wCards().find(c=>c.id===cid);
   if(!card){box.hidden=true;box.innerHTML='';return;}
   const st=stmtGet(cid);box.hidden=false;
-  const up=`<div class="receipt"><div class="rtxt"><button type="button" class="${st?'ghostbtn':'go'}" data-rphoto><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>${st?'사진 더 올리기':'앱 이용내역 사진 올리기'}</button><span id="rPhotoMsg">${st?`${st.rows.length}건 읽음 · 화면을 내려 가며 찍은 여러 장을 올리면 합쳐서 비교해요`:'카드 앱의 이용내역 화면을 캡처해서 올려 주세요. 여러 장 한 번에 골라도 돼요'}</span></div></div><input type="file" id="rPhoto" accept="image/*" multiple hidden>`;
-  if(!st){box.innerHTML=`<p class="wph"><b>📄 ${esc(card.name)} 앱 내역과 대조</b></p>${up}<div class="wbtns"><button type="button" class="ghostbtn" data-rclose>닫기</button></div>`;box._data={card};return;}
-  st.label=`${card.name} 앱 내역 (${st.rows.length}건)`;
-  const R=reconcile(card,st),c=st.cur,cnt=k=>R.rows.filter(o=>o.state===k).length;
+  const up=`<div class="rup"><button type="button" class="ghostbtn sm" data-rphoto>📷 ${st?'사진 더 올리기':'앱 내역 사진 올리기'}</button><span id="rPhotoMsg">${st?`${st.rows.length}건 읽음`:'카드 앱 이용내역 캡처 (여러 장·긴 캡처 가능)'}</span><input type="file" id="rPhoto" accept="image/*" multiple hidden></div>`;
+  if(!st){box.innerHTML=`<p class="wph"><b>📄 ${esc(card.name)} 앱 내역과 대조</b></p>${up}<div class="wbtns"><button type="button" class="ghostbtn sm" data-rclose>닫기</button></div>`;box._data={card};return;}
+  const R=reconcile(card,st),c=st.cur,ign=rIgnored(cid);
+  const items=[...R.rows.filter(o=>o.state!=='ok'),...R.extra.map(x=>({state:'extra',x,r:{date:x.date,merchant:x.item,amount:Number(x.amount)}}))];
+  items.forEach(o=>o.k=rKey(o));
+  const todo=items.filter(o=>!ign.has(o.k)),skipped=items.filter(o=>ign.has(o.k)),applicable=todo.filter(o=>['missing','retag','fixdate','fixamt'].includes(o.state));
   const diff=st.balance-R.siteBal;
-  const row=o=>{const g=merchantGuess(o.r.merchant),sign=o.r.type==='charge'?'+':'−';
-    const act=o.state==='missing'?`<button type="button" class="ghostbtn sm" data-radd="${R.rows.indexOf(o)}">지출로 추가</button>`
-      :o.state==='retag'?`<button type="button" class="ghostbtn sm" data-rtag="${esc(o.x.id)}">이 카드 결제로 바꾸기</button>`
-      :o.state==='charge'?`<button type="button" class="ghostbtn sm" data-rchg="${R.rows.indexOf(o)}">충전 기록 추가</button>`:'';
-    const note=o.state==='ok'?(o.x?`사이트: ${esc(o.x.item)}`:'충전 기록 있음'):o.state==='retag'?`사이트에는 "${esc(o.x.item)}" · ${esc(acctLabel(acctOf(o.x)))}로 적혀 있어요`:o.state==='charge'?'사이트에 충전 기록이 없어요':`사이트에 없어요 · ${g.name}(${g.cat})로 추가돼요`;
-    return `<li class="rc ${o.state}"><div class="wl1"><span class="wd">${o.r.date.slice(5).replace('-','/')}</span><span class="wt">${esc(o.r.merchant)}</span><b>${sign}${money(c,o.r.amount)}</b></div>
-      <div class="wl2"><span>${o.state==='ok'?'✓ ':'⚠ '}${note}</span>${act}</div></li>`;};
-  box.innerHTML=`<p class="wph"><b>📄 ${esc(st.label)}</b></p>
-    ${up}
+  const label={missing:'사이트에 없어요',retag:'결제 수단 다름',fixdate:'날짜 다름',fixamt:'금액 다름',charge:'충전 기록 없음',extra:'앱에 없는 사이트 기록'};
+  const line=(o,i)=>{const g=merchantGuess(o.r.merchant),sign=o.r.type==='charge'?'+':'−';let note='',btns='';
+    if(o.state==='missing'){note=`${g.name}(${g.cat})로 추가`;btns=`<button type="button" class="ghostbtn sm" data-rdo="${i}">추가</button>`;}
+    if(o.state==='retag'){note=`사이트: "${esc(o.x.item)}" · ${esc(acctLabel(acctOf(o.x)))} → ${esc(card.name)}`;btns=`<button type="button" class="ghostbtn sm" data-rdo="${i}">바꾸기</button>`;}
+    if(o.state==='fixdate'){note=`사이트: "${esc(o.x.item)}" ${o.x.date.slice(5).replace('-','/')} → ${o.r.date.slice(5).replace('-','/')}`;btns=`<button type="button" class="ghostbtn sm" data-rdo="${i}">날짜 고치기</button>`;}
+    if(o.state==='fixamt'){note=`사이트: "${esc(o.x.item)}" ${money(c,Number(o.x.amount))} → ${money(c,o.r.amount)}`;btns=`<button type="button" class="ghostbtn sm" data-rdo="${i}">금액 고치기</button>`;}
+    if(o.state==='charge'){note='충전 기록을 추가해 주세요';btns=`<button type="button" class="ghostbtn sm" data-rdo="${i}">충전 추가</button>`;}
+    if(o.state==='extra'){note='다른 카드·현금이었거나 중복일 수 있어요';btns=`<button type="button" class="ghostbtn sm" data-xedit="${esc(o.x.id)}">수정</button><button type="button" class="ghostbtn sm del" data-rdel="${esc(o.x.id)}">삭제</button>`;}
+    const ig=ign.has(o.k);
+    return `<li class="rc ${o.state}${ig?' ign':''}"><div class="wl1"><span class="wd">${o.r.date.slice(5).replace('-','/')}</span><span class="wt">${esc(o.r.merchant)}</span><b>${sign}${money(c,o.r.amount)}</b></div>
+      <div class="wl2"><span><em>${label[o.state]}</em> · ${note}</span>${ig?`<button type="button" class="ghostbtn sm" data-rign="${esc(o.k)}" data-on="0">되돌리기</button>`:btns+`<button type="button" class="ghostbtn sm" data-rign="${esc(o.k)}" data-on="1" title="문제없으면 목록에서 빼요">문제없음</button>`}</div></li>`;};
+  box.innerHTML=`<p class="wph"><b>📄 ${esc(card.name)} 앱 내역과 대조</b> · 날짜와 금액이 같으면 같은 결제로 봐요</p>${up}
     <div class="rsum"><label class="rbal">앱 잔액 <input class="inp" data-rbal inputmode="numeric" value="${CURFMT[c](st.balance)}" aria-label="앱에 보이는 잔액"></label><span>사이트 잔액 <b>${money(c,R.siteBal)}</b></span><span class="${Math.abs(diff)<1?'okc':'bad'}">차이 <b>${diff>0?'+':''}${money(c,diff)}</b></span></div>
-    <p class="formmsg">✓ 맞음 ${cnt('ok')} · 사이트에 없음 ${cnt('missing')} · 결제 수단 다름 ${cnt('retag')}${cnt('charge')?` · 충전 기록 없음 ${cnt('charge')}`:''}${R.extra.length?` · 앱에 없는 사이트 기록 ${R.extra.length}`:''}</p>
-    <div class="wbtns">${cnt('missing')?`<button type="button" class="go" data-raddall>없는 결제 ${cnt('missing')}건 모두 추가</button>`:''}${cnt('retag')?`<button type="button" class="ghostbtn" data-rtagall>결제 수단 ${cnt('retag')}건 모두 바꾸기</button>`:''}<button type="button" class="ghostbtn" data-rclose>닫기</button><button type="button" class="ghostbtn" data-rclear>읽은 내역 지우기</button></div>
-    <ul class="wlist">${R.rows.filter(o=>o.state!=='ok').map(row).join('')}</ul>
-    ${R.extra.length?`<p class="wph">앱에 없는데 사이트에서 이 카드로 적은 기록</p><ul class="wlist">${R.extra.map(x=>`<li class="rc extra"><div class="wl1"><span class="wd">${esc(x.date.slice(5).replace('-','/'))}</span><span class="wt">${esc(x.item)}</span><b>−${money(c,Number(x.amount))}</b></div><div class="wl2"><span>⚠ 다른 카드나 현금으로 낸 건 아닌지 확인해 주세요</span><button type="button" class="ghostbtn sm" data-xedit="${esc(x.id)}">지출 수정</button></div></li>`).join('')}</ul>`:''}
-    <details><summary>맞는 내역 ${cnt('ok')}건 보기</summary><ul class="wlist">${R.rows.filter(o=>o.state==='ok').map(row).join('')}</ul></details>`;
-  box._data={R,st,card};
+    <p class="formmsg">✓ 맞음 ${R.rows.filter(o=>o.state==='ok').length}건 · 확인할 것 ${todo.length}건${skipped.length?` · 문제없음 처리 ${skipped.length}건`:''}</p>
+    <div class="wbtns">${applicable.length?`<button type="button" class="go sm" data-rall>추천 ${applicable.length}건 모두 적용</button>`:''}<button type="button" class="ghostbtn sm" data-rclose>닫기</button><button type="button" class="ghostbtn sm" data-rclear>읽은 내역 지우기</button></div>
+    ${todo.length?`<ul class="wlist">${todo.map(o=>line(o,items.indexOf(o))).join('')}</ul>`:'<p class="empty">확인할 것이 없어요 👍</p>'}
+    ${skipped.length?`<details><summary>문제없음 처리한 ${skipped.length}건</summary><ul class="wlist">${skipped.map(o=>line(o,items.indexOf(o))).join('')}</ul></details>`:''}
+    <details><summary>맞는 내역 ${R.rows.filter(o=>o.state==='ok').length}건 보기</summary><ul class="wlist">${R.rows.filter(o=>o.state==='ok').map(o=>`<li class="rc ok"><div class="wl1"><span class="wd">${o.r.date.slice(5).replace('-','/')}</span><span class="wt">${esc(o.r.merchant)}</span><b>${o.r.type==='charge'?'+':'−'}${money(c,o.r.amount)}</b></div><div class="wl2"><span>✓ ${o.x?'사이트: '+esc(o.x.item):'충전 기록 있음'}</span></div></li>`).join('')}</ul></details>`;
+  box._data={R,st,card,items};
 }
 function reconAdd(o,card){const g=merchantGuess(o.r.merchant);
   const x={id:uid('e'),createdAt:now(),date:o.r.date,item:g.name,cat:g.cat,amount:o.r.amount,cur:'VND',payer:me(),memo:`[카드:${card.id}] 앱 내역: ${o.r.merchant}`,photos:[]};
   store.expenses.push(x);return push({action:'addExpense',expense:x});}
 function reconTag(x,card){x.memo=`[카드:${card.id}] `+memoText(x);return push({action:'updateExpense',expense:x});}
+function reconApply(o,card){
+  if(o.state==='missing')return reconAdd(o,card);
+  if(o.state==='retag')return reconTag(o.x,card);
+  if(o.state==='fixdate'){o.x.date=o.r.date;return push({action:'updateExpense',expense:o.x});}
+  if(o.state==='fixamt'){o.x.amount=o.r.amount;return push({action:'updateExpense',expense:o.x});}
+}
 $('walletCard').addEventListener('click',async e=>{
   const t=e.target,box=$('wRecon');
   const op=t.closest('[data-recon]');if(op){reconOpen=op.dataset.recon;renderRecon();box.scrollIntoView({behavior:'smooth',block:'start'});return;}
-  if(!box||!box._data)return;const {R,card}=box._data;
+  if(!box||!box._data)return;const {card,items}=box._data;let b;
   if(t.closest('[data-rclose]')){reconOpen=null;renderRecon();return;}
   if(t.closest('[data-rphoto]')){if(!API_URL){$('rPhotoMsg').textContent='사진 읽기는 공유 저장소에 연결된 사이트에서만 돼요';return;}$('rPhoto').click();return;}
-  if(t.closest('[data-rclear]')){const b2=t.closest('[data-rclear]');if(!b2.dataset.armed){b2.dataset.armed='1';b2.textContent='정말 지우기';return;}stmtSet(card.id,null);renderRecon();return;}
-  if(!R)return;
-  let b;
-  if((b=t.closest('[data-radd]'))){const o=R.rows[+b.dataset.radd];renderLater(reconAdd(o,card),`${merchantGuess(o.r.merchant).name} ${money('VND',o.r.amount)}을 추가했어요`);return;}
-  if((b=t.closest('[data-rtag]'))){const x=store.expenses.find(v=>v.id===b.dataset.rtag);if(x)renderLater(reconTag(x,card),`"${x.item}"을 ${card.name} 결제로 바꿨어요`);return;}
-  if((b=t.closest('[data-rchg]'))){const o=R.rows[+b.dataset.rchg];openWForm({fA:'bank',fC:'KRW',tA:card.id,tC:'VND'});$('wTa').value=CURFMT.VND(o.r.amount);$('wDate').value=o.r.date;$('wMsg').textContent='충전할 때 낸 원화 금액을 넣어 주세요';syncRate();return;}
-  if(t.closest('[data-raddall]')){const ms=R.rows.filter(o=>o.state==='missing');renderLater(Promise.all(ms.map(o=>reconAdd(o,card))),`없는 결제 ${ms.length}건을 추가했어요`);return;}
-  if(t.closest('[data-rtagall]')){const rs=R.rows.filter(o=>o.state==='retag');renderLater(Promise.all(rs.map(o=>reconTag(o.x,card))),`${rs.length}건을 ${card.name} 결제로 바꿨어요`);return;}
+  if((b=t.closest('[data-rclear]'))){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='정말 지우기';return;}stmtSet(card.id,null);renderRecon();return;}
+  if(!items)return;
+  if((b=t.closest('[data-rign]'))){rIgnore(card.id,b.dataset.rign,b.dataset.on==='1');renderRecon();return;}
+  if((b=t.closest('[data-rdel]'))){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='정말 삭제';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='삭제';}},3000);return;}
+    const id=b.dataset.rdel;store.expenses=store.expenses.filter(x=>x.id!==id);renderLater(push({action:'deleteExpense',id}),'지출 1건을 지웠어요');return;}
+  if((b=t.closest('[data-rdo]'))){const o=items[+b.dataset.rdo];
+    if(o.state==='charge'){openWForm({fA:'bank',fC:'KRW',tA:card.id,tC:'VND'});$('wTa').value=CURFMT.VND(o.r.amount);$('wDate').value=o.r.date;$('wMsg').textContent='충전할 때 낸 원화 금액을 넣어 주세요';syncRate();return;}
+    renderLater(reconApply(o,card),'적용했어요');return;}
+  if(t.closest('[data-rall]')){const ign=rIgnored(card.id),list=items.filter(o=>!ign.has(o.k)&&['missing','retag','fixdate','fixamt'].includes(o.state));
+    renderLater(Promise.all(list.map(o=>reconApply(o,card))),`추천 ${list.length}건을 적용했어요`);return;}
 });
 /* long scrolling screenshots are cut into overlapping pieces so the text stays readable */
 function slicePhoto(file){return new Promise((res,rej)=>{
