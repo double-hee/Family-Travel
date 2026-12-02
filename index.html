@@ -661,7 +661,7 @@ details.card[open] summary{margin-bottom:6px}
       </form>
     </div>
 
-    <div class="card"><h3>결제별 지출 <span class="cnt">누르면 그 내역만</span></h3><div class="pchips" id="exPayChips"></div></div>
+    <div class="card"><h3>결제별 <span class="cnt">누르면 그 내역만</span></h3><div class="bars" id="exPayChips"></div></div>
     <div class="bk">
       <div class="card"><h3>분류별</h3><div class="bars" id="byCat"></div></div>
       <div class="card"><h3>낸 사람별</h3><div class="bars" id="byPayer"></div></div>
@@ -1942,9 +1942,12 @@ function renderExpenses(){
   const byAcct={};
   xs.forEach(x=>{byCat[x.cat]=(byCat[x.cat]||0)+krw(x);const p=x.payer||'미지정';byPayer[p]=(byPayer[p]||0)+krw(x);const a=acctOf(x);(byAcct[a]=byAcct[a]||{n:0,v:0}).n++;byAcct[a].v+=krw(x);});
   const order=['cash',...wCards().map(c=>c.id),'card-other','app','none'].filter(a=>byAcct[a]);
-  const allOn=!exFilter||exFilter.kind!=='acct';
-  $('exPayChips').innerHTML=`<button type="button" class="pchip2${allOn?' on':''}" data-acct="" aria-pressed="${allOn}"><b>전체</b><small>${xs.length}건 · ${won(xs.reduce((t,x)=>t+krw(x),0))}원</small></button>`+
-    order.map(a=>{const on=exFilter&&exFilter.kind==='acct'&&exFilter.val===a;return `<button type="button" class="pchip2${on?' on':''}" data-acct="${esc(a)}" aria-pressed="${on}"><b>${esc(acctLabel(a))}</b><small>${byAcct[a].n}건 · ${won(byAcct[a].v)}원</small></button>`;}).join('');
+  /* 결제별: bars like 분류별; long card names become 카드1, 카드2 (full name on tap / in the filter line) */
+  const cards=wCards(),short=a=>{const k=cards.findIndex(c=>c.id===a);if(k<0)return acctLabel(a);const n=cards[k].name;return n.length>6?`💳 카드${k+1}`:'💳 '+n;};
+  const max=Math.max(0,...order.map(a=>byAcct[a].v));
+  const colorOf=a=>a==='cash'?'--d2':a==='card-other'?'--muted':a==='app'?'--d3':a==='none'?'--line':'--d1';
+  $('exPayChips').innerHTML=order.length?order.map(a=>{const on=exFilter&&exFilter.kind==='acct'&&exFilter.val===a,dim=exFilter&&exFilter.kind==='acct'&&!on;
+    return `<button type="button" class="bar${on?' on':''}${dim?' dim':''}" data-acct="${esc(a)}" aria-pressed="${on}" style="--c:var(${colorOf(a)})" title="${esc(acctLabel(a))}" aria-label="${esc(acctLabel(a))} 지출 ${byAcct[a].n}건 보기"><span>${esc(short(a))}</span><div class="tr"><i style="width:${max?byAcct[a].v/max*100:0}%"></i></div><b>${won(byAcct[a].v)}</b></button>`;}).join(''):'<div class="empty">아직 기록이 없어요</div>';
   bars(document.getElementById('byCat'),byCat,k=>CATC[k]||'--muted','cat');
   bars(document.getElementById('byPayer'),byPayer,()=> '--sea','payer');
   const shown=exFilter?xs.filter(x=>exFilter.kind==='cat'?x.cat===exFilter.val:exFilter.kind==='acct'?acctOf(x)===exFilter.val:exFilter.kind==='pay'?payOf(x)===exFilter.val:(x.payer||'미지정')===exFilter.val):xs;
